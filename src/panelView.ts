@@ -1,0 +1,115 @@
+// The Obsidian Plugin's control panel: a right-sidebar view holding the
+// controls (controls.ts), a line saying which Room the player is in, and the
+// last ten rolls under them: the newest as the full card, older ones as
+// compact cards that open into it, as Dice+'s roll history does. The full history and stats stay in the Dice Bag. A Roll
+// Chip's right-click puts its notation in the controls (setNotation).
+// Registered by main.ts. CONTEXT.md: Obsidian Plugin, Roll Presentation.
+import { ItemView, type WorkspaceLeaf } from 'obsidian';
+import type { HistoryEntry, RoomState } from '@dice-plus/sdk';
+import type { ObsidianTray } from './tray';
+import { mountControls, type Controls } from './controls';
+import { renderResultCard, renderResultRow, type ResultActions } from './resultView';
+
+export const PANEL_VIEW = 'dice-plus-panel';
+
+/** Recent rolls the panel lists */
+const RECENT = 10;
+
+/** What the panel needs from the plugin. */
+export interface PanelHost {
+    tray(): ObsidianTray | null;
+    openBag(): void;
+    rolled(notation: string): void;
+    resultActions(): ResultActions;
+}
+
+function roomLine(room: RoomState): string {
+    if (room.solo) return 'Rolling on your own';
+    const code = room.roomCode ? ` ${room.roomCode}` : '';
+    const role = room.isHost ? ' (Host)' : '';
+    if (room.status !== 'connected') return `Room${code}: ${room.status}`;
+    return `Room${code}${role} · ${room.members.length} here`;
+}
+
+export class DicePlusPanelView extends ItemView {
+    private controls: Controls | null = null;
+    private stops: Array<() => void> = [];
+    /** Notation asked for before the controls were there */
+    private pending: string | null = null;
+    /** The older roll opened into its full card */
+    private opened: string | null = null;
+
+    constructor(leaf: WorkspaceLeaf, private readonly host: PanelHost) {
+        super(leaf);
+    }
+
+    getViewType() { return PANEL_VIEW; }
+    getDisplayText() { return 'Dice+'; }
+    getIcon() { return 'dice'; }
+
+    async onOpen() {
+        this.contentEl.addClass('dice-plus-panel');
+        this.render();
+    }
+
+    async onClose() {
+        this.teardown();
+    }
+
+    /** Put notation in the controls' field. */
+    setNotation(notation: string) {
+        if (this.controls) this.controls.setNotation(notation);
+        else this.pending = notation;
+    }
+
+    private teardown() {
+        this.stops.forEach(stop => stop());
+        this.stops = [];
+        this.controls?.destroy();
+        this.controls = null;
+    }
+
+    /** Build the panel against the tray, or say it is still starting. */
+    render() {
+        this.teardown();
+        this.contentEl.empty();
+        const tray = this.host.tray();
+        if (!tray) {
+            this.contentEl.createEl('p', { text: 'Dice+ is starting…', cls: 'dice-plus-muted' });
+            return;
+        }
+        this.controls = mountControls(this.contentEl, { tray, openBag: () => this.host.openBag(), rolled: notation => this.host.rolled(notation) });
+        if (this.pending) {
+            this.controls.setNotation(this.pending);
+            this.pending = null;
+        }
+        const room = this.contentEl.createDiv({ cls: 'dice-plus-room-line dice-plus-muted' });
+        const showRoom = (state: RoomState) => room.setText(roomLine(state));
+        const recent = this.contentEl.createDiv({ cls: 'dice-plus-recent' });
+        const showRecent = (history: HistoryEntry[]) => this.renderRecent(recent, history);
+        this.stops.push(tray.onRoomChange(showRoom), tray.onHistoryChange(showRecent));
+        showRoom(tray.room());
+        showRecent(tray.history());
+    }
+
+    private renderRecent(el: HTMLElement, history: HistoryEntry[]) {
+        el.empty();
+        if (history.length === 0) {
+            el.createSpan({ cls: 'dice-plus-muted', text: 'Your rolls show here.' });
+            return;
+        }
+        el.createDiv({ cls: 'dice-plus-heading', text: 'Recent rolls' });
+        const actions = this.host.resultActions();
+        const [latest, ...older] = history.slice(0, RECENT);
+        renderResultCard(el, latest, actions);
+        for (const roll of older) {
+            if (this.opened === roll.id) {
+                const card = renderResultCard(el, roll, actions);
+                card.addClass('is-opened');
+                card.addEventListener('click', () => { this.opened = null; this.renderRecent(el, history); });
+            } else {
+                renderResultRow(el, roll, actions).addEventListener('click', () => { this.opened = roll.id; this.renderRecent(el, history); });
+            }
+        }
+    }
+}

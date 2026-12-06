@@ -1,0 +1,175 @@
+// Roll Chips in Live Preview: a CodeMirror view plugin over the visible part
+// of the note. Notation in plain text gets a chip mark (still text: edit it by
+// clicking beside it or with the arrow keys), and our `dice:` / `dice-mod:` inline
+// code becomes a chip button unless the cursor is in it. A plain click rolls,
+// right-click opens the controls; a rolled `dice-mod:` shows its total and a
+// click offers Reroll, Reset and Keep as text. Code, links, frontmatter and math are skipped;
+// with Atlas VTT on, plain text is left to Atlas, which marks it itself.
+// Registered by main.ts. CONTEXT.md: Roll Chip.
+import { editorInfoField, editorLivePreviewField } from 'obsidian';
+import { syntaxTree } from '@codemirror/language';
+import { RangeSetBuilder, StateEffect } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { findRollChips, readInlineCode, type InlineRoll } from '../rollChips';
+import { chipButton, rolledChipButton } from './readingView';
+import type { ChipActions } from './chipActions';
+
+/** Syntax nodes whose text is never scanned */
+const SKIP_NODE = /codeblock|frontmatter|link|url|math|comment|html|hashtag|footref|formatting|hmd-internal|tag/;
+const INLINE_CODE = /inline-code/;
+
+/** Sent to every editor when a setting changes what becomes a chip (scanning, the Base Roll) */
+export const refreshChipsEffect = StateEffect.define<null>();
+
+class ChipWidget extends WidgetType {
+    constructor(
+        private readonly roll: InlineRoll,
+        private readonly onRoll: () => void,
+        private readonly actions: ChipActions,
+        private readonly write: (replacement: string) => void,
+    ) {
+        super();
+    }
+
+    eq(other: ChipWidget) {
+        const total = (roll: InlineRoll) => roll.kind === 'rolled' ? roll.total : '';
+        return other.roll.kind === this.roll.kind && other.roll.notation === this.roll.notation && total(other.roll) === total(this.roll);
+    }
+
+    toDOM() {
+        const button = this.roll.kind === 'rolled'
+            ? rolledChipButton(this.roll.notation, this.roll.total, { reroll: this.onRoll, write: this.write })
+            : chipButton(this.roll.notation, this.actions, this.roll.notation, this.onRoll);
+        // Keep the editor from moving the cursor into the chip, which would show its source instead
+        button.addEventListener('mousedown', event => event.preventDefault());
+        return button;
+    }
+
+    /** The button handles its own clicks */
+    ignoreEvent() {
+        return true;
+    }
+}
+
+interface Found {
+    from: number;
+    to: number;
+    decoration: Decoration;
+}
+
+function build(view: EditorView, actions: ChipActions, yieldPlainText: () => boolean): DecorationSet {
+    const builder = new RangeSetBuilder<Decoration>();
+    const { state } = view;
+    if (!state.field(editorLivePreviewField, false)) return builder.finish();
+    const selection = state.selection.main;
+    const scanText = actions.scanText() && !yieldPlainText();
+    const sourcePath = state.field(editorInfoField, false)?.file?.path;
+    const found: Found[] = [];
+
+    for (const { from, to } of view.visibleRanges) {
+        const skips: Array<{ from: number; to: number }> = [];
+        syntaxTree(state).iterate({
+            from,
+            to,
+            enter(node) {
+                const name = node.name;
+                if (INLINE_CODE.test(name) && !/formatting/.test(name)) {
+                    skips.push({ from: node.from, to: node.to });
+                    const content = state.sliceDoc(node.from, node.to);
+                    const roll = readInlineCode(content);
+                    // With its backticks, unless the cursor is in it (then the source shows, as Obsidian does)
+                    const start = node.from - 1;
+                    const end = node.to + 1;
+                    if (!roll || state.sliceDoc(start, node.from) !== '`' || state.sliceDoc(node.to, end) !== '`') return false;
+                    if (selection.from <= end && selection.to >= start) return false;
+                    const original = state.sliceDoc(start, end);
+                    // This editor may be a table cell's, so the chip is swapped in place rather than found by line
+                    const place = (marker: string) => {
+                        if (view.state.sliceDoc(start, end) !== original) return false;
+                        view.dispatch({ changes: { from: start, to: end, insert: marker } });
+                        return true;
+                    };
+                    const onRoll = roll.kind === 'roll'
+                        ? () => actions.roll(roll.notation)
+                        : () => actions.rollIntoEditor(roll.notation, original, place, sourcePath);
+                    const write = (replacement: string) => { place(replacement); };
+                    found.push({ from: start, to: end, decoration: Decoration.replace({ widget: new ChipWidget(roll, onRoll, actions, write) }) });
+                    return false;
+                }
+                if (SKIP_NODE.test(name)) {
+                    skips.push({ from: node.from, to: node.to });
+                    return false;
+                }
+                return undefined;
+            },
+        });
+        if (!scanText) continue;
+        // Plain text: every line in view, between the skipped spans
+        skips.sort((a, b) => a.from - b.from);
+        for (let pos = from; pos <= to;) {
+            const line = state.doc.lineAt(pos);
+            let segmentStart = line.from;
+            const lineSkips = skips.filter(skip => skip.to > line.from && skip.from < line.to);
+            for (const edge of [...lineSkips, { from: line.to, to: line.to }]) {
+                const segmentEnd = Math.max(segmentStart, Math.min(edge.from, line.to));
+                if (segmentEnd > segmentStart) {
+                    const text = state.sliceDoc(segmentStart, segmentEnd);
+                    for (const chip of findRollChips(text, actions.baseRoll())) {
+                        found.push({
+                            from: segmentStart + chip.start,
+                            to: segmentStart + chip.end,
+                            decoration: Decoration.mark({ class: 'dice-plus-chip dice-plus-chip-text', attributes: { 'data-notation': chip.notation } }),
+                        });
+                    }
+                }
+                segmentStart = Math.max(segmentStart, edge.to);
+            }
+            pos = line.to + 1;
+        }
+    }
+
+    found.sort((a, b) => a.from - b.from || a.to - b.to);
+    let last = -1;
+    for (const item of found) {
+        if (item.from < last) continue;
+        builder.add(item.from, item.to, item.decoration);
+        last = item.to;
+    }
+    return builder.finish();
+}
+
+/** The Live Preview extension; `yieldPlainText` is true while Atlas VTT marks plain text itself. */
+export function livePreviewChips(actions: ChipActions, yieldPlainText: () => boolean) {
+    return ViewPlugin.fromClass(class {
+        decorations: DecorationSet;
+
+        constructor(view: EditorView) {
+            this.decorations = build(view, actions, yieldPlainText);
+        }
+
+        update(update: ViewUpdate) {
+            const refreshed = update.transactions.some(tr => tr.effects.some(effect => effect.is(refreshChipsEffect)));
+            if (refreshed || update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged) {
+                this.decorations = build(update.view, actions, yieldPlainText);
+            }
+        }
+    }, {
+        decorations: plugin => plugin.decorations,
+        eventHandlers: {
+            mousedown(event: MouseEvent) {
+                const chip = (event.target as HTMLElement | null)?.closest<HTMLElement>('.dice-plus-chip-text');
+                if (!chip || event.button !== 0) return false;
+                event.preventDefault();
+                actions.roll(chip.dataset.notation ?? chip.textContent ?? '');
+                return true;
+            },
+            contextmenu(event: MouseEvent) {
+                const chip = (event.target as HTMLElement | null)?.closest<HTMLElement>('.dice-plus-chip-text');
+                if (!chip) return false;
+                event.preventDefault();
+                actions.edit(chip.dataset.notation ?? chip.textContent ?? '');
+                return true;
+            },
+        },
+    });
+}

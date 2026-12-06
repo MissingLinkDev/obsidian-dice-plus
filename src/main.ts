@@ -1,0 +1,347 @@
+// The Dice+ Obsidian Plugin (issue #7, ADR 0018): rolls on its own Tray
+// Embed drawn over the workspace, with the dice grid in a right-sidebar view,
+// the Bag Embed in a modal, Roll Chips in notes (Reading view and Live
+// Preview), `dice-mod:` write-back, Rooms from the settings tab, commands and a
+// public API. Dice+ itself (the Tray, the Bag, the dice) comes through the
+// SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
+// CONTEXT.md: Obsidian Plugin, Roll Chip, Tray Embed, Bag Embed.
+import { MarkdownView, Notice, Plugin, TFile, type Editor } from 'obsidian';
+import type { DiceRollResult, RollTarget } from '@dice-plus/sdk';
+import type { EditorView } from '@codemirror/view';
+import { startObsidianTray, type ObsidianTray } from './tray';
+import { startObsidianBag, type ObsidianBag } from './bag';
+import { startResultPopup, type ResultPopup } from './resultCard';
+import { DicePlusPanelView, PANEL_VIEW } from './panelView';
+import type { ResultActions } from './resultView';
+import { DEFAULT_PROFILE, DicePlusSettingTab, parseData, traySettings, type DiceSettings, type PluginData, type SettingsHost } from './settings';
+import { processFence, processReadingView, READING_SORT_ORDER } from './chips/readingView';
+import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
+import { applyAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
+import type { ChipActions } from './chips/chipActions';
+import { replaceModChip, rolledCode, type ModChipTarget } from './diceMod';
+import { createApi, type DicePlusApi } from './api';
+
+/** How long roll() waits for a result before giving up */
+const RESULT_WAIT_MS = 60_000;
+
+export default class DicePlusPlugin extends Plugin implements SettingsHost {
+    data!: PluginData;
+    tray: ObsidianTray | null = null;
+    bag: ObsidianBag | null = null;
+    api!: DicePlusApi;
+    private popup: ResultPopup | null = null;
+    private lastNotation: string | null = null;
+    private lastResult: DiceRollResult | null = null;
+
+    async onload() {
+        this.data = parseData(await this.loadData());
+
+        this.registerView(PANEL_VIEW, leaf => new DicePlusPanelView(leaf, {
+            tray: () => this.tray,
+            openBag: () => this.bag?.open(),
+            rolled: notation => { this.lastNotation = notation; },
+            resultActions: () => this.resultActions(),
+        }));
+        this.addRibbonIcon('dice', 'Dice+', () => void this.openPanel());
+        this.addSettingTab(new DicePlusSettingTab(this.app, this));
+        this.registerCommands();
+
+        const actions = this.chipActions();
+        this.registerMarkdownPostProcessor((el, ctx) => processReadingView(el, ctx, actions), READING_SORT_ORDER);
+        try {
+            this.registerMarkdownCodeBlockProcessor('dice-plus', (source, el) => processFence(source, el, actions));
+        } catch (error) {
+            console.warn('[Dice+] The dice-plus code block is taken by another plugin:', error);
+        }
+        this.registerEditorExtension(livePreviewChips(actions, () => this.atlasEnabled()));
+
+        this.registerEvent(this.app.workspace.on('css-change', () => this.applyTheme()));
+
+        this.api = createApi({
+            roll: (notation, options) => this.rollAndWait(notation, options),
+            openControls: notation => void this.openPanel(notation),
+            openBag: () => this.bag?.open(),
+        });
+
+        this.app.workspace.onLayoutReady(() => this.start());
+    }
+
+    onunload() {
+        this.popup?.destroy();
+        this.bag?.destroy();
+        this.tray?.destroy();
+        this.app.workspace.trigger('dice-plus:api-unload');
+    }
+
+    /** The tray, Bag and result popup, once the workspace is up. */
+    private start() {
+        const theme = obsidianEmbedTheme(this.data.accent);
+        applyAccentVariables(this.data.accent);
+        this.tray = startObsidianTray({ settings: traySettings(this.data.dice), identity: this.data.profile ?? DEFAULT_PROFILE, theme });
+        this.bag = startObsidianBag(theme);
+        this.popup = startResultPopup(() => void this.openPanel(), () => this.resultActions());
+
+        this.register(this.tray.onResult(event => {
+            if (event.isOwn) this.lastResult = event.result;
+            this.popup?.show(event);
+            this.app.workspace.trigger('dice-plus:result', event.result, event.isOwn);
+        }));
+        void this.tray.tray.ready.then(() => {
+            this.app.workspace.trigger('dice-plus:api-ready', this.api);
+        }, () => {});
+
+        // Views opened before the tray existed render against it now
+        for (const leaf of this.app.workspace.getLeavesOfType(PANEL_VIEW)) {
+            if (leaf.view instanceof DicePlusPanelView) leaf.view.render();
+        }
+        // The panel opens once on a fresh install; after that Obsidian remembers where it is
+        if (!this.data.panelOpened) {
+            this.data.panelOpened = true;
+            void this.saveSettings();
+            void this.openPanel();
+        }
+    }
+
+    private registerCommands() {
+        this.addCommand({ id: 'open-panel', name: 'Open controls', callback: () => void this.openPanel() });
+        this.addCommand({ id: 'open-bag', name: 'Open Dice Bag', callback: () => this.bag?.open() });
+        this.addCommand({
+            id: 'roll-last',
+            name: 'Roll last notation again',
+            checkCallback: checking => {
+                if (!this.lastNotation) return false;
+                if (!checking) this.rollChip(this.lastNotation);
+                return true;
+            },
+        });
+        this.addCommand({
+            id: 'host-room',
+            name: 'Host a Room',
+            checkCallback: checking => {
+                if (!this.tray?.room().solo) return false;
+                if (!checking) void this.tray.tray.createRoom().catch(error => new Notice(String(error)));
+                return true;
+            },
+        });
+        this.addCommand({ id: 'join-room', name: 'Join a Room', callback: () => this.openSettings() });
+        this.addCommand({
+            id: 'leave-room',
+            name: 'Leave the Room',
+            checkCallback: checking => {
+                if (!this.tray || this.tray.room().solo) return false;
+                if (!checking) void this.tray.tray.leaveRoom().catch(error => new Notice(String(error)));
+                return true;
+            },
+        });
+        this.addCommand({
+            id: 'insert-last-result',
+            name: 'Insert last result at cursor',
+            editorCheckCallback: (checking, editor: Editor) => {
+                if (!this.lastResult) return false;
+                if (!checking) editor.replaceSelection(String(this.lastResult.result.totalValue));
+                return true;
+            },
+        });
+    }
+
+    private chipActions(): ChipActions {
+        return {
+            roll: notation => this.rollChip(notation),
+            edit: notation => void this.openPanel(notation),
+            rollIntoNote: (notation, target, sourcePath) => void this.rollIntoNote(notation, target, sourcePath),
+            replaceInNote: (target, replacement, sourcePath) => void this.writeModChip(target, replacement, sourcePath).then(written => {
+                if (!written) new Notice('The chip moved, so nothing was written.');
+            }),
+            rollIntoEditor: (notation, original, place, sourcePath) => void this.rollIntoEditor(notation, original, place, sourcePath),
+            baseRoll: () => this.data.baseRoll,
+            scanText: () => this.data.scanText,
+        };
+    }
+
+    private rollChip(notation: string) {
+        if (!this.tray) return void new Notice('Dice+ is still starting.');
+        this.lastNotation = notation;
+        this.tray.roll(notation).catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
+    }
+
+    /** Roll and resolve with this roll's result once its dice settle. */
+    private async rollAndWait(notation: string, options?: { target?: RollTarget; source?: string }): Promise<DiceRollResult> {
+        const tray = this.tray;
+        if (!tray) throw new Error('Dice+ is still starting.');
+        this.lastNotation = notation;
+        let stop = () => {};
+        const settled = new Promise<DiceRollResult>((resolve, reject) => {
+            const timer = window.setTimeout(() => { stop(); reject(new Error('The roll did not finish.')); }, RESULT_WAIT_MS);
+            let rollId: string | null = null;
+            const early: DiceRollResult[] = [];
+            stop = tray.onResult(({ result }) => {
+                if (rollId === null) early.push(result);
+                else if (result.rollId === rollId) { window.clearTimeout(timer); stop(); resolve(result); }
+            });
+            tray.roll(notation, options).then(id => {
+                rollId = id;
+                const done = early.find(result => result.rollId === id);
+                if (done) { window.clearTimeout(timer); stop(); resolve(done); }
+            }, (error: unknown) => {
+                window.clearTimeout(timer);
+                stop();
+                reject(error instanceof Error ? error : new Error(String(error)));
+            });
+        });
+        return settled;
+    }
+
+    /** A `dice-mod:` chip in Reading view: roll, then leave the rolled code where the chip was. */
+    private async rollIntoNote(notation: string, target: ModChipTarget | null, sourcePath?: string) {
+        try {
+            const total = (await this.rollAndWait(notation)).result.totalValue;
+            const written = target ? await this.writeModChip(target, rolledCode(notation, total), sourcePath) : false;
+            if (!written) new Notice(`Rolled ${total}; the chip moved, so nothing was written.`);
+        } catch (error) {
+            new Notice(error instanceof Error ? error.message : 'Could not roll.');
+        }
+    }
+
+    /** Replace a Reading view `dice-mod:` chip's span in its note file; false when it could not be found. */
+    private async writeModChip(target: ModChipTarget, replacement: string, sourcePath?: string): Promise<boolean> {
+        const path = sourcePath ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path;
+        const file = path ? this.app.vault.getAbstractFileByPath(path) : null;
+        if (!(file instanceof TFile)) return false;
+        let written = false;
+        await this.app.vault.process(file, text => {
+            const next = replaceModChip(text, target, replacement);
+            written = next !== null;
+            return next ?? text;
+        });
+        return written;
+    }
+
+    /**
+     * A `dice-mod:` chip in Live Preview: swap it for a marker no other chip
+     * has, roll, then put the rolled code where the marker is. The marker is found
+     * by text, so edits elsewhere meanwhile, duplicate chips and table cells
+     * don't matter; a failed roll puts the chip back.
+     */
+    private async rollIntoEditor(notation: string, original: string, place: (marker: string) => boolean, sourcePath?: string) {
+        const marker = `\`dice-rolling ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}\``;
+        const path = sourcePath ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path;
+        if (!path || !place(marker)) return void new Notice('The chip changed before it could roll. Try again.');
+        let replacement = original;
+        try {
+            replacement = rolledCode(notation, (await this.rollAndWait(notation)).result.totalValue);
+        } catch (error) {
+            new Notice(error instanceof Error ? error.message : 'Could not roll.');
+        }
+        if (!(await this.replaceInNote(path, marker, replacement))) {
+            new Notice(`Rolled ${replacement}; the chip was gone, so nothing was written.`);
+        }
+    }
+
+    /** Replace `find` (unique) in the note: through its open editor if there is one, else in the file. */
+    private async replaceInNote(path: string, find: string, replacement: string): Promise<boolean> {
+        for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+            const view = leaf.view;
+            if (!(view instanceof MarkdownView) || view.file?.path !== path) continue;
+            const text = view.editor.getValue();
+            const at = text.indexOf(find);
+            if (at < 0) continue;
+            view.editor.replaceRange(replacement, view.editor.offsetToPos(at), view.editor.offsetToPos(at + find.length));
+            return true;
+        }
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) return false;
+        let done = false;
+        await this.app.vault.process(file, text => {
+            const at = text.indexOf(find);
+            if (at < 0) return text;
+            done = true;
+            return text.slice(0, at) + replacement + text.slice(at + find.length);
+        });
+        return done;
+    }
+
+    async openPanel(notation?: string) {
+        const existing = this.app.workspace.getLeavesOfType(PANEL_VIEW)[0];
+        const leaf = existing ?? this.app.workspace.getRightLeaf(false);
+        if (!leaf) return;
+        if (!existing) await leaf.setViewState({ type: PANEL_VIEW, active: true });
+        await this.app.workspace.revealLeaf(leaf);
+        if (notation && leaf.view instanceof DicePlusPanelView) leaf.view.setNotation(notation);
+    }
+
+    /** What result cards can do: the roller's color from the Room, Reroll for this player's rolls, and Replay. */
+    private resultActions(): ResultActions {
+        return {
+            inRoom: () => !(this.tray?.room().solo ?? true),
+            isOwn: playerId => !!this.tray && playerId === this.tray.playerId(),
+            reroll: roll => {
+                const tray = this.tray;
+                if (!tray) return;
+                this.lastNotation = roll.result.diceNotation;
+                tray.roll(roll.result.diceNotation, { target: tray.room().solo ? undefined : roll.rollTarget })
+                    .catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
+            },
+            colorOf: playerId => {
+                const room = this.tray?.room();
+                const member = room?.members.find(item => item.id === playerId);
+                if (member) return member.color;
+                return room?.solo ? (this.data.profile ?? DEFAULT_PROFILE).color : undefined;
+            },
+            replay: roll => {
+                void this.tray?.tray.replay({ result: roll.result }).catch(error => new Notice(error instanceof Error ? error.message : 'Could not replay.'));
+            },
+        };
+    }
+
+    private openSettings() {
+        const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
+        setting?.open();
+        setting?.openTabById(this.manifest.id);
+    }
+
+    private atlasEnabled(): boolean {
+        const plugins = (this.app as unknown as { plugins?: { enabledPlugins?: Set<string> } }).plugins;
+        return plugins?.enabledPlugins?.has('atlas-vtt') ?? false;
+    }
+
+    /** Obsidian's colors with the player's accent, on everything Dice+ draws. */
+    private applyTheme() {
+        applyAccentVariables(this.data.accent);
+        const theme = obsidianEmbedTheme(this.data.accent);
+        this.tray?.setTheme(theme);
+        this.bag?.setTheme(theme);
+    }
+
+    /** Redraw chips in every open note, after a setting changed what becomes one. */
+    refreshChips() {
+        for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+            const view = leaf.view;
+            if (!(view instanceof MarkdownView)) continue;
+            view.previewMode.rerender(true);
+            const editor = (view.editor as unknown as { cm?: EditorView }).cm;
+            editor?.dispatch({ effects: refreshChipsEffect.of(null) });
+        }
+    }
+
+    async saveSettings() {
+        await this.saveData(this.data);
+    }
+
+    updateDice(patch: Partial<DiceSettings>) {
+        this.data.dice = { ...this.data.dice, ...patch };
+        this.tray?.setSettings(traySettings(this.data.dice));
+        void this.saveSettings();
+    }
+
+    setAccent(accent: string) {
+        this.data.accent = accent;
+        this.applyTheme();
+        void this.saveSettings();
+    }
+
+    setProfile(profile: { name: string; color: string }) {
+        this.data.profile = profile;
+        void this.tray?.tray.setIdentity(profile).catch(() => {});
+        void this.saveSettings();
+    }
+}

@@ -1,0 +1,74 @@
+# Dice+ for Obsidian
+
+3D physics dice in your notes. Click dice notation to roll it on a tray that drops across your workspace, use the dice controls in the sidebar, bring your Dice+ bag, and roll together in shared Rooms with players on Owlbear Rodeo or the web.
+
+Dice+ is a dice roller for tabletop games: [dice-plus.missinglinkdev.com](https://dice-plus.missinglinkdev.com).
+
+## Features
+
+- **Roll Chips**: notation in your notes (`2d6+3`, `1d20+5`, `Stealth +7`) turns into a chip. Click it to roll, right-click to open it in the controls first. Works in Reading view and Live Preview, and skips code, links and frontmatter.
+- **Inline code**: `` `dice: 1d20+2` `` is always a chip, even with notation finding turned off.
+- **Rolls that stay in the note**: `` `dice-mod: 4d6kh3` `` rolls once and keeps the result in the note as `` `dice-mod: 4d6kh3 = 14` ``, shown as the total. Click it to reroll, reset it to the unrolled chip, or keep the number as plain text.
+- **Roll lists**: a `dice-plus` code block turns each line into a chip, with an optional label:
+
+  ````
+  ```dice-plus
+  Longsword: 1d8+3
+  Sneak Attack: 3d6
+  ```
+  ````
+
+- **Controls**: a sidebar with a tile for each die in your bag, advantage and disadvantage, a modifier, a notation field, and your recent rolls.
+- **Dice Bag**: your Dice+ dice, materials and roll stats. Sign in with Patreon to use your premium dice and keep your bag backed up.
+- **Rooms**: host a Room or join one with its Room Code to see each other's dice, including players on Owlbear Rodeo and the Dice+ website.
+- **Bare bonuses**: a lone `+5` rolls as your Base Roll plus 5 (`1d20+5` by default; change it in settings).
+
+Dice+ supports the full Dice+ notation: keep and drop, exploding, rerolls, dice pools, Fudge dice, table rolls and more. See the [notation guide](https://dice-plus.missinglinkdev.com/learn-more).
+
+## Commands
+
+- Open controls
+- Open Dice Bag
+- Roll last notation again
+- Host a Room, Join a Room, Leave the Room
+- Insert last result at cursor
+
+## For other plugins and scripts
+
+```js
+const dice = app.plugins.plugins['dice-plus']?.api;
+const result = await dice.roll('2d20kh1+5'); // resolves once the dice settle
+const total = await dice.rollTotal('3d6');
+dice.openControls('1d8+3');
+```
+
+Workspace events: `dice-plus:api-ready` (with the api), `dice-plus:result` (every finished roll you can see) and `dice-plus:api-unload`.
+
+## Network use and accounts
+
+Dice+ draws its dice tray and Dice Bag from `dice-plus.missinglinkdev.com`, so it needs an internet connection:
+
+- The tray and the bag are pages from that site, embedded in Obsidian. Your dice bag, settings and roll history live in that embedded page's storage on your computer.
+- Rooms connect to the Dice+ relay at `relay.dice-plus.missinglinkdev.com` while you are in one. Your name, color and rolls are shared with the players in that Room.
+- A Patreon account is optional. Signing in opens Patreon in your browser. Signed in, your bag is backed up to Dice+, and for patrons your roll history and stats too.
+- Nothing in your notes is sent anywhere. Only the notation you roll leaves the plugin.
+
+## Installing
+
+Until Dice+ is in the community plugin list, install it with [BRAT](https://github.com/TfTHacker/obsidian42-brat): add the beta plugin `MissingLinkDev/obsidian-dice-plus`.
+
+Desktop only for now.
+
+## Building
+
+```sh
+npm install
+npm run build                              # dist/main.js, manifest.json, styles.css
+OBSIDIAN_VAULT=/path/to/vault npm run build  # also installs it into that vault
+npm test                                   # notation finding, dice-mod and the controls' notation edits
+npm run lint                               # the rules Obsidian's review runs
+```
+
+## License
+
+MIT. The Dice+ tray, bag and dice are served by Dice+ through [`@dice-plus/sdk`](https://www.npmjs.com/package/@dice-plus/sdk) and are not part of this repository.

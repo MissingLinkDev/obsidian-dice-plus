@@ -1,0 +1,10 @@
+{
+  "id": "dice-plus",
+  "name": "Dice+",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "3D physics dice in your notes: click notation to roll it, a dice grid, your Dice+ bag, and shared Rooms.",
+  "author": "MissingLinkDev",
+  "authorUrl": "https://dice-plus.missinglinkdev.com",
+  "isDesktopOnly": true
+}

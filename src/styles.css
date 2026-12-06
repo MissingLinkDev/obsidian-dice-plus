@@ -1,0 +1,827 @@
+/* The Obsidian Plugin's own pieces, in Obsidian's variables so any theme fits;
+   the player's accent comes in as --dice-plus-accent and --dice-plus-on-accent. */
+
+/* Dice+'s highlight (counts, the die Adv/Dis applies to), as its Sky theme sets it */
+body {
+    --dice-plus-highlight: #15803d;
+    --dice-plus-on-highlight: #ffffff;
+}
+body.theme-dark {
+    --dice-plus-highlight: #4ade80;
+    --dice-plus-on-highlight: #04210f;
+}
+
+/* Roll Chips: a keycap outline in the accent color, like the Roll Link's */
+.dice-plus-chip {
+    display: inline;
+    font: inherit;
+    color: var(--dice-plus-accent, var(--text-accent));
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 55%, transparent);
+    border-bottom-width: 2px;
+    border-radius: var(--radius-s);
+    padding: 0 0.3em;
+    margin: 0;
+    height: auto;
+    box-shadow: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.dice-plus-chip:hover {
+    background: color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 15%, transparent);
+}
+.dice-plus-chip.is-mod {
+    border-style: dashed;
+}
+/* A rolled dice-mod chip: the total, filled, so it reads as a result rather than a roll to make */
+.dice-plus-chip.is-mod.is-rolled {
+    border-style: solid;
+    font-weight: var(--font-semibold);
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 12%, transparent);
+}
+/* In Live Preview a plain-text chip is still text being edited */
+.cm-content .dice-plus-chip-text {
+    padding: 0 0.15em;
+}
+
+.dice-plus-fence {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-1);
+}
+.dice-plus-fence-row {
+    display: flex;
+    gap: var(--size-4-2);
+    align-items: baseline;
+}
+.dice-plus-fence-label {
+    color: var(--text-muted);
+}
+.dice-plus-fence-error {
+    color: var(--text-error);
+}
+
+/* The tray over the workspace: transparent and click-through. When the plugin
+   is turned back on, Obsidian adds these styles after the tray starts, and the
+   SDK pins a container it sees as static with an inline position: !important
+   wins it back. */
+.dice-plus-tray,
+.dice-plus-result-layer {
+    position: fixed !important;
+    inset: 0;
+    pointer-events: none;
+}
+.dice-plus-tray {
+    z-index: var(--layer-popover);
+}
+.dice-plus-result-layer {
+    z-index: calc(var(--layer-popover) + 1);
+}
+
+/* The Dice Bag modal: hidden, not removed, between openings */
+.dice-plus-bag-backdrop,
+.dice-plus-bag {
+    visibility: hidden;
+    pointer-events: none;
+}
+.dice-plus-bag-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--layer-modal);
+    background: var(--background-modifier-cover);
+}
+.dice-plus-bag {
+    /* !important for the same reason as the tray's */
+    position: fixed !important;
+    z-index: calc(var(--layer-modal) + 1);
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(1200px, calc(100vw - 32px));
+    height: min(800px, calc(100vh - 32px));
+    overflow: hidden;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-l);
+    box-shadow: var(--shadow-l);
+}
+.dice-plus-bag-backdrop.is-open,
+.dice-plus-bag.is-open {
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.dice-plus-muted {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
+/* The control panel */
+.dice-plus-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-3);
+}
+.dice-plus-controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+}
+/* The die tiles: four to a row, a short last row centered, as the Dice+ grid */
+.dice-plus-tiles {
+    --dice-plus-gap: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--dice-plus-gap);
+}
+.dice-plus-tiles .dice-plus-tile {
+    position: relative;
+    flex: 0 0 calc((100% - 3 * var(--dice-plus-gap)) / 4);
+    height: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: none;
+    color: var(--text-normal);
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+.dice-plus-tiles .dice-plus-tile:hover {
+    background: var(--background-modifier-hover);
+}
+.dice-plus-tiles .dice-plus-tile:active {
+    transform: scale(0.95);
+}
+.dice-plus-tiles .dice-plus-tile.is-selected {
+    background: var(--dice-plus-accent, var(--interactive-accent));
+    border-color: var(--dice-plus-accent, var(--interactive-accent));
+    color: var(--dice-plus-on-accent, var(--text-on-accent));
+}
+.dice-plus-tiles .dice-plus-tile.is-selected:hover {
+    background: color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 85%, black);
+}
+.dice-plus-tiles .dice-plus-tile.is-negative {
+    border-color: var(--color-red);
+    background: color-mix(in srgb, var(--color-red) 14%, transparent);
+}
+.dice-plus-tiles .dice-plus-tile.is-negative .dice-plus-tile-label {
+    color: var(--color-red);
+}
+/* The die Adv/Dis applies to */
+.dice-plus-tiles .dice-plus-tile.is-focused {
+    box-shadow: 0 0 0 2px var(--dice-plus-highlight);
+}
+/* Every glyph gets the d100's taller slot, so the labels line up across tiles */
+.dice-plus-tile-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+}
+.dice-plus-tile-icon svg {
+    width: 22px;
+    height: 22px;
+}
+/* The pair of d10s fills a bit more, as in the Dice+ grid */
+.dice-plus-tile-icon svg[viewBox="0 0 100 100"] {
+    width: 28px;
+    height: 28px;
+}
+.dice-plus-icon-button svg {
+    width: 18px;
+    height: 18px;
+}
+.dice-plus-tile-label {
+    font-size: 11px;
+    font-weight: var(--font-bold);
+    line-height: 1;
+    color: var(--text-muted);
+}
+.dice-plus-tile.is-selected .dice-plus-tile-label {
+    color: inherit;
+}
+/* How many: top right, in the highlight */
+.dice-plus-tile-count {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-s);
+    border: 2px solid var(--background-primary);
+    font-size: 10px;
+    font-weight: var(--font-bold);
+    background: var(--dice-plus-highlight);
+    color: var(--dice-plus-on-highlight);
+}
+.dice-plus-tile.is-negative .dice-plus-tile-count {
+    background: var(--color-red);
+    color: var(--text-on-accent);
+}
+/* A or D (and how many): top left */
+.dice-plus-tile-adv {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    height: 16px;
+    padding: 0 5px;
+    display: flex;
+    align-items: center;
+    border-radius: var(--radius-s);
+    font-size: 9.5px;
+    font-weight: var(--font-bold);
+    color: var(--text-on-accent);
+}
+.dice-plus-tile-adv.is-adv,
+.dice-plus-strip .dice-plus-strip-button.is-adv { background: var(--color-green); color: var(--text-on-accent); }
+.dice-plus-tile-adv.is-dis,
+.dice-plus-strip .dice-plus-strip-button.is-dis { background: var(--color-red); color: var(--text-on-accent); }
+
+/* Adv/Dis for the last die added */
+.dice-plus-strip {
+    height: 32px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px 0 12px;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    font-size: 12px;
+}
+.dice-plus-strip.is-empty {
+    justify-content: center;
+    padding: 0 12px;
+    color: var(--text-muted);
+    font-style: italic;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.dice-plus-strip-name {
+    flex: 1;
+    font-family: var(--font-monospace);
+    font-size: 13px;
+    font-weight: var(--font-bold);
+    color: var(--dice-plus-highlight);
+}
+.dice-plus-strip .dice-plus-strip-button {
+    height: 24px;
+    min-width: 44px;
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: var(--font-bold);
+    color: var(--text-normal);
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    box-shadow: none;
+}
+.dice-plus-strip .dice-plus-strip-button.is-adv,
+.dice-plus-strip .dice-plus-strip-button.is-dis {
+    border-color: transparent;
+}
+
+/* − [+2] + for the flat modifier */
+.dice-plus-stepper {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.dice-plus-stepper-label {
+    flex: 1;
+    padding-left: 4px;
+    font-size: 12px;
+    font-weight: var(--font-medium);
+    color: var(--text-muted);
+}
+.dice-plus-stepper .dice-plus-stepper-button {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: none;
+}
+.dice-plus-stepper .dice-plus-stepper-value {
+    width: 54px;
+    height: 32px;
+    padding: 0;
+    text-align: center;
+    font-size: 14px;
+    font-weight: var(--font-bold);
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+}
+.dice-plus-stepper .dice-plus-stepper-value:focus {
+    border-color: var(--dice-plus-accent, var(--interactive-accent));
+}
+.dice-plus-controls .dice-plus-field {
+    width: 100%;
+    font-family: var(--font-monospace);
+}
+.dice-plus-controls .dice-plus-field.is-invalid {
+    border-color: var(--text-error);
+}
+.dice-plus-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+.dice-plus-actions .dice-plus-target.is-hidden {
+    display: none;
+}
+.dice-plus-actions .dice-plus-roll {
+    flex: 1;
+    background: var(--dice-plus-accent, var(--interactive-accent));
+    color: var(--dice-plus-on-accent, var(--text-on-accent));
+    font-weight: var(--font-semibold);
+}
+.dice-plus-actions .dice-plus-roll:hover {
+    background: color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 85%, var(--text-normal));
+}
+.dice-plus-actions .dice-plus-roll:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.dice-plus-heading {
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.dice-plus-recent {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+}
+
+/* Results, laid out as the Dice+ results panel: the roller's color as an
+   inset bar down the left edge, the dice line and notation, "=" and the total */
+.dice-plus-result,
+.dice-plus-result-row {
+    position: relative;
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: inset 6px 0 0 var(--dice-plus-roller, var(--background-modifier-border));
+}
+.dice-plus-result {
+    padding: 14px 18px 14px 22px;
+}
+.dice-plus-result.has-actions {
+    padding-right: 40px;
+}
+.dice-plus-result-content {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+.dice-plus-result-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.dice-plus-result-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--size-4-2);
+    min-width: 0;
+}
+.dice-plus-result-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    opacity: 0.7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-time {
+    flex: 0 0 auto;
+    font-size: 0.65rem;
+    opacity: 0.55;
+    white-space: nowrap;
+}
+.dice-plus-result-dice {
+    font-size: 1.1em;
+    font-weight: var(--font-bold);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+.dice-plus-result-dice.is-text-only {
+    font-size: 1em;
+    font-weight: var(--font-semibold);
+    opacity: 0.85;
+}
+.dice-plus-result-dice.is-row {
+    font-size: 1em;
+}
+.dice-plus-result-tally-headline {
+    font-size: 1.3em;
+    font-weight: var(--font-bold);
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+}
+.dice-plus-result-notation {
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-label {
+    font-weight: var(--font-bold);
+    opacity: 0.85;
+    margin-right: 6px;
+}
+.dice-plus-result-notation-text {
+    opacity: 0.6;
+}
+.dice-plus-result-equals {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 68px;
+}
+.dice-plus-result-bar {
+    width: 3px;
+    height: 20px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text-normal) 40%, transparent);
+}
+.dice-plus-result-equals-sign,
+.dice-plus-result-row-equals {
+    font-weight: var(--font-bold);
+    opacity: 0.7;
+    line-height: 1;
+}
+.dice-plus-result-equals-sign {
+    font-size: 1.7em;
+}
+.dice-plus-result-row-equals {
+    flex: 0 0 auto;
+    font-size: 1.3em;
+}
+.dice-plus-result-total {
+    flex: 0 0 auto;
+    min-width: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 2.1em;
+    font-weight: var(--font-bold);
+    line-height: 1;
+    text-align: center;
+}
+.dice-plus-result-total.is-row {
+    font-size: 1.5em;
+}
+.dice-plus-result-total-tally {
+    max-width: 120px;
+    margin-top: 5px;
+    font-size: 0.4em;
+    opacity: 0.85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+}
+.dice-plus-result-row-divider {
+    border-top: 1px solid var(--background-modifier-border);
+}
+.dice-plus-result-row-tally {
+    flex: 0 1 auto;
+    max-width: 45%;
+    font-size: 1em;
+    font-weight: var(--font-bold);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+.dice-plus-tally-count {
+    opacity: 0.6;
+    font-weight: var(--font-semibold);
+}
+.dice-plus-result-actions {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.dice-plus-result .clickable-icon,
+.dice-plus-result-row .clickable-icon {
+    opacity: 0.6;
+}
+.dice-plus-result .clickable-icon:hover,
+.dice-plus-result-row .clickable-icon:hover {
+    opacity: 1;
+}
+
+/* Inside the dice line: kept dice in the accent, dropped ones struck */
+.dice-plus-kept {
+    color: var(--dice-plus-accent, var(--text-accent));
+}
+.dice-plus-dropped {
+    opacity: 0.45;
+    text-decoration: line-through;
+}
+.dice-plus-strong {
+    font-weight: var(--font-bold);
+}
+.dice-plus-faint {
+    opacity: 0.6;
+    font-size: 0.9em;
+}
+/* A critical number: green or red, as Dice+ highlights it */
+.dice-plus-crit {
+    display: inline;
+    font-weight: 800;
+    border-radius: var(--radius-s);
+    padding: 0 0.12em;
+    box-decoration-break: clone;
+}
+.dice-plus-crit.is-success {
+    color: var(--color-green);
+    background: color-mix(in srgb, var(--color-green) 14%, transparent);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--color-green) 80%, transparent);
+}
+.dice-plus-crit.is-failure,
+.dice-plus-crit.is-both {
+    color: var(--color-red);
+    background: color-mix(in srgb, var(--color-red) 14%, transparent);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--color-red) 80%, transparent);
+}
+.dice-plus-crit.is-both {
+    color: var(--color-green);
+    background: linear-gradient(110deg, color-mix(in srgb, var(--color-green) 18%, transparent), color-mix(in srgb, var(--color-red) 18%, transparent));
+}
+
+/* An older roll: the compact card, set in from the left as Dice+'s history sets it */
+.dice-plus-result-row {
+    width: 80%;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px 8px 20px;
+    cursor: pointer;
+}
+.dice-plus-result-row:hover {
+    background: var(--background-modifier-hover);
+}
+.dice-plus-result-row-left {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.dice-plus-result-row-time {
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-medium);
+    opacity: 0.7;
+}
+.dice-plus-result-row-notation {
+    font-size: var(--font-ui-small);
+    font-weight: var(--font-semibold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-row-right {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 60%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.dice-plus-result-row-total {
+    min-width: 0;
+    font-size: 1.25em;
+    font-weight: var(--font-bold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-row-chevron {
+    display: flex;
+    flex-shrink: 0;
+    opacity: 0.6;
+}
+.dice-plus-result-row-chevron svg {
+    width: 18px;
+    height: 18px;
+}
+/* An opened older roll closes on a click */
+.dice-plus-recent .dice-plus-result.is-opened {
+    cursor: pointer;
+}
+
+/* The popup over the notes: the compact card at the top of the workspace */
+.dice-plus-result-toast {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px 8px 20px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    background: var(--background-primary);
+    box-shadow: inset 6px 0 0 var(--dice-plus-roller, var(--background-modifier-border)), var(--shadow-s);
+}
+.dice-plus-result-toast-left {
+    flex: 1;
+    min-width: 0;
+}
+.dice-plus-result-toast-name {
+    font-size: 12px;
+    font-weight: var(--font-semibold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-toast-notation {
+    font-family: var(--font-monospace);
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-toast-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.dice-plus-result-toast-total {
+    max-width: 160px;
+    font-size: 1.25em;
+    font-weight: var(--font-bold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-result-toast .clickable-icon {
+    opacity: 0.6;
+}
+.dice-plus-result-toast .clickable-icon:hover {
+    opacity: 1;
+}
+.dice-plus-result-popup {
+    position: absolute;
+    top: calc(var(--header-height, 40px) + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(320px, calc(100vw - 32px));
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+/* The Room card in settings, drawn as the theme draws its settings cards */
+.dice-plus-room-card {
+    background-color: var(--setting-items-background, var(--background-secondary));
+    border: var(--setting-items-border-width, 0) solid var(--setting-items-border-color, transparent);
+    border-radius: var(--setting-items-radius, var(--radius-l));
+    padding: var(--size-4-4);
+    margin-bottom: var(--size-4-2);
+}
+
+.dice-plus-room-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-3);
+}
+.dice-plus-room-card form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+}
+.dice-plus-room-wide {
+    width: 100%;
+}
+.dice-plus-room-fields,
+.dice-plus-room-row {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+.dice-plus-room-code-input {
+    flex: 1;
+    min-width: 0;
+}
+.dice-plus-room-passcode-input {
+    width: 9em;
+}
+.dice-plus-room-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-3);
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+.dice-plus-room-divider::before,
+.dice-plus-room-divider::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--background-modifier-border);
+}
+.dice-plus-room-card .setting-item-description.mod-warning {
+    color: var(--text-error);
+}
+.dice-plus-room-grow {
+    flex: 1;
+    min-width: 0;
+}
+.dice-plus-room-status,
+.dice-plus-room-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.dice-plus-room-status {
+    width: 8px;
+    height: 8px;
+}
+.dice-plus-room-status.is-connected { background-color: var(--color-green); }
+.dice-plus-room-status.is-waiting { background-color: var(--color-yellow); }
+.dice-plus-room-status.is-down { background-color: var(--color-red); }
+.dice-plus-room-share {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--size-4-2) var(--size-4-8);
+}
+.dice-plus-room-code {
+    font-family: var(--font-monospace);
+    font-size: var(--font-ui-large);
+    letter-spacing: 0.05em;
+}
+.dice-plus-room-section {
+    margin-top: var(--size-4-2);
+}
+.dice-plus-room-members {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-1);
+}
+.dice-plus-room-member {
+    min-height: 32px;
+}
+.dice-plus-room-tag {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    padding: 0 var(--size-4-1);
+}
+.dice-plus-room-player {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+    justify-content: flex-start;
+    width: 100%;
+}
+.dice-plus-room-actions {
+    display: flex;
+    justify-content: flex-start;
+    gap: var(--size-4-2);
+}
