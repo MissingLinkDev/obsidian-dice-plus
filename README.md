@@ -1,3 +1,5 @@
+<p align="center"><img src="media/logo.png" alt="Dice+" width="160"></p>
+
 # Dice+ for Obsidian
 
 3D physics dice in your notes. Click dice notation to roll it on a tray that drops across your workspace, use the dice controls in the sidebar, bring your Dice+ bag, and roll together in shared Rooms with players on Owlbear Rodeo or the web.

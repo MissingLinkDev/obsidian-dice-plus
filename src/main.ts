@@ -5,7 +5,7 @@
 // public API. Dice+ itself (the Tray, the Bag, the dice) comes through the
 // SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
 // CONTEXT.md: Obsidian Plugin, Roll Chip, Tray Embed, Bag Embed.
-import { MarkdownView, Notice, Plugin, TFile, type Editor } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile, addIcon, type Editor } from 'obsidian';
 import type { DiceRollResult, RollTarget } from '@dice-plus/sdk';
 import type { EditorView } from '@codemirror/view';
 import { startObsidianTray, type ObsidianTray } from './tray';
@@ -20,6 +20,7 @@ import { applyAccentVariables, clearAccentVariables, obsidianEmbedTheme } from '
 import type { ChipActions } from './chips/chipActions';
 import { replaceModChip, rolledCode, type ModChipTarget } from './diceMod';
 import { createApi, type DicePlusApi } from './api';
+import { APP_ICON, APP_ICON_SVG } from './diceIcons';
 
 /** How long roll() waits for a result before giving up */
 const RESULT_WAIT_MS = 60_000;
@@ -42,7 +43,8 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
             rolled: notation => { this.lastNotation = notation; },
             resultActions: () => this.resultActions(),
         }));
-        this.addRibbonIcon('dice', 'Dice+', () => void this.openPanel());
+        addIcon(APP_ICON, APP_ICON_SVG);
+        this.addRibbonIcon(APP_ICON, 'Dice+', () => void this.openPanel());
         this.addSettingTab(new DicePlusSettingTab(this.app, this));
         this.registerCommands();
 

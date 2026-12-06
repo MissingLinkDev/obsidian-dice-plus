@@ -1,6 +1,19 @@
 // The Dice+ die icons (and the bag), as SVG markup, the same shapes the
-// Dice+ dice grid draws. They paint in currentColor, so they follow the text
-// or accent around them. Called by controls.ts. CONTEXT.md: Obsidian Plugin.
+// Dice+ dice grid draws, and the Dice+ app icon for Obsidian's icon set (the
+// ribbon and the panel's tab). They paint in currentColor, so they follow the
+// text or accent around them. Called by controls.ts and main.ts.
+// CONTEXT.md: Obsidian Plugin.
+
+/** The name the app icon is registered under with addIcon */
+export const APP_ICON = 'dice-plus';
+
+/**
+ * The Dice+ app icon (a d20 with a +, the OBR action's icon) as the inside
+ * of a 100×100 SVG, as Obsidian's addIcon takes it. Drawn with fewer facets
+ * and Obsidian's stroke weight, so it reads at the ribbon's 18px beside
+ * Obsidian's own icons.
+ */
+export const APP_ICON_SVG = "<g transform=\"scale(4.1667)\"><g transform=\"translate(3 2)\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linejoin=\"round\"><path d=\"m 0,5.6336919 v 9.2570031 c 0,0.348721 0.1806159,0.672563 0.47730972,0.85581 l 7.97659998,4.926577 c 0.3243615,0.200335 0.7341043,0.200078 1.058215,-6.62e-4 l 7.9561443,-4.927698 c 0.294376,-0.182324 0.47428,-0.50324 0.476224,-0.849499 l 0.05216,-9.2888505 C 17.998719,5.239399 17.800765,4.9004259 17.480139,4.7218958 L 9.4893473,0.2724775 c -0.3042392,-0.16940593 -0.6744554,-0.16940593 -0.9786946,0 L 0.54372105,4.7086099 C 0.20808108,4.8955003 0,5.2495275 0,5.6336919 Z\"/><polygon points=\"15.19,13.57 2.76,13.57 8.97,2.92\"/><path d=\"M8.97 2.92 9 0.3 M2.76 13.57 0.3 15.4 M15.19 13.57 17.7 15.4\"/><path stroke-linecap=\"round\" d=\"M8.97 7.6v4.2M6.87 9.7h4.2\"/></g></g>";
 
 export const ICONS = {
     d30: "<svg viewBox=\"0 0 32 32\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M16 2 26 6l4 10-4 10-10 4L6 26 2 16 6 6ZM16 2l-4 9h8ZM6 6l6 5M26 6l-6 5M12 11l-4 7 8 5 8-5-4-7M2 16l6 2M30 16l-6 2M8 18l-2 8M24 18l2 8M16 23v7\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"></path></svg>",

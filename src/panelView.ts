@@ -8,6 +8,7 @@ import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import type { HistoryEntry, RoomState } from '@dice-plus/sdk';
 import type { ObsidianTray } from './tray';
 import { mountControls, type Controls } from './controls';
+import { APP_ICON } from './diceIcons';
 import { renderResultCard, renderResultRow, type ResultActions } from './resultView';
 
 export const PANEL_VIEW = 'dice-plus-panel';
@@ -45,7 +46,7 @@ export class DicePlusPanelView extends ItemView {
 
     getViewType() { return PANEL_VIEW; }
     getDisplayText() { return 'Dice+'; }
-    getIcon() { return 'dice'; }
+    getIcon() { return APP_ICON; }
 
     async onOpen() {
         this.contentEl.addClass('dice-plus-panel');
