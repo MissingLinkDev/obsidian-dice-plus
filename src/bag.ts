@@ -20,9 +20,9 @@ export interface ObsidianBag {
 }
 
 /** Starts the Bag Embed hidden, in a modal shown by open(). */
-export function startObsidianBag(theme: EmbedTheme): ObsidianBag {
-    const backdrop = document.body.createDiv({ cls: 'dice-plus-bag-backdrop' });
-    const panel = document.body.createDiv({ cls: 'dice-plus-bag', attr: { 'aria-label': 'Dice bag' } });
+export function startObsidianBag(body: HTMLElement, theme: EmbedTheme): ObsidianBag {
+    const backdrop = body.createDiv({ cls: 'dice-plus-bag-backdrop' });
+    const panel = body.createDiv({ cls: 'dice-plus-bag', attr: { 'aria-label': 'Dice bag' } });
     let shown = false;
 
     const show = (open: boolean) => {

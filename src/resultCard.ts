@@ -15,8 +15,7 @@ export interface ResultPopup {
 }
 
 /** Mounts the popup in its own layer over the tray, click-through except the row itself. */
-export function startResultPopup(onOpen: () => void, actions: () => ResultActions): ResultPopup {
-    const host = document.body.querySelector<HTMLElement>('.app-container') ?? document.body;
+export function startResultPopup(host: HTMLElement, onOpen: () => void, actions: () => ResultActions): ResultPopup {
     const layer = host.createDiv({ cls: 'dice-plus-result-layer' });
     let timer = 0;
     let hovered = false;

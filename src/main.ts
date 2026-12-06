@@ -16,7 +16,7 @@ import type { ResultActions } from './resultView';
 import { DEFAULT_PROFILE, DicePlusSettingTab, parseData, traySettings, type DiceSettings, type PluginData, type SettingsHost } from './settings';
 import { processFence, processReadingView, READING_SORT_ORDER } from './chips/readingView';
 import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
-import { applyAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
+import { applyAccentVariables, clearAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
 import type { ChipActions } from './chips/chipActions';
 import { replaceModChip, rolledCode, type ModChipTarget } from './diceMod';
 import { createApi, type DicePlusApi } from './api';
@@ -56,6 +56,8 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.registerEditorExtension(livePreviewChips(actions, () => this.atlasEnabled()));
 
         this.registerEvent(this.app.workspace.on('css-change', () => this.applyTheme()));
+        // A popout window gets the accent too, for the chips in its notes
+        this.registerEvent(this.app.workspace.on('window-open', win => applyAccentVariables(win.doc, this.data.accent)));
 
         this.api = createApi({
             roll: (notation, options) => this.rollAndWait(notation, options),
@@ -70,16 +72,21 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.popup?.destroy();
         this.bag?.destroy();
         this.tray?.destroy();
+        for (const doc of this.windowDocuments()) clearAccentVariables(doc);
         this.app.workspace.trigger('dice-plus:api-unload');
     }
 
     /** The tray, Bag and result popup, once the workspace is up. */
     private start() {
-        const theme = obsidianEmbedTheme(this.data.accent);
-        applyAccentVariables(this.data.accent);
-        this.tray = startObsidianTray({ settings: traySettings(this.data.dice), identity: this.data.profile ?? DEFAULT_PROFILE, theme });
-        this.bag = startObsidianBag(theme);
-        this.popup = startResultPopup(() => void this.openPanel(), () => this.resultActions());
+        // The tray, Bag and popup live in the main window: pop-out windows roll on it
+        const main = this.app.workspace.containerEl.doc;
+        // Inside .app-container: Obsidian makes every body child after it a no-drag region, which stopped the window dragging
+        const host = main.body.querySelector<HTMLElement>('.app-container') ?? main.body;
+        const theme = obsidianEmbedTheme(main, this.data.accent);
+        for (const doc of this.windowDocuments()) applyAccentVariables(doc, this.data.accent);
+        this.tray = startObsidianTray({ host, settings: traySettings(this.data.dice), identity: this.data.profile ?? DEFAULT_PROFILE, theme });
+        this.bag = startObsidianBag(main.body, theme);
+        this.popup = startResultPopup(host, () => void this.openPanel(), () => this.resultActions());
 
         this.register(this.tray.onResult(event => {
             if (event.isOwn) this.lastResult = event.result;
@@ -306,10 +313,17 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
 
     /** Obsidian's colors with the player's accent, on everything Dice+ draws. */
     private applyTheme() {
-        applyAccentVariables(this.data.accent);
-        const theme = obsidianEmbedTheme(this.data.accent);
+        for (const doc of this.windowDocuments()) applyAccentVariables(doc, this.data.accent);
+        const theme = obsidianEmbedTheme(this.app.workspace.containerEl.doc, this.data.accent);
         this.tray?.setTheme(theme);
         this.bag?.setTheme(theme);
+    }
+
+    /** The main window's document and every pop-out window's. */
+    private windowDocuments(): Document[] {
+        const docs = new Set<Document>([this.app.workspace.containerEl.doc]);
+        this.app.workspace.iterateAllLeaves(leaf => { docs.add(leaf.view.containerEl.doc); });
+        return [...docs];
     }
 
     /** Redraw chips in every open note, after a setting changed what becomes one. */

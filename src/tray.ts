@@ -1,8 +1,8 @@
 // The Obsidian Plugin's tray (ADR 0018): the SDK's Tray Embed over the main
 // window's workspace, transparent and click-through, and what the rest of the
 // plugin hears from it: the Room, results, history and which dice the bag
-// holds. It mounts inside .app-container: Obsidian makes every body child
-// after it a no-drag region, which stopped the window dragging. When the tray
+// holds. main.ts gives it the host: inside .app-container, since Obsidian
+// makes every body child after it a no-drag region. When the tray
 // reloads to change Room, the SDK keeps its events, so nothing re-wires.
 // Called by main.ts. CONTEXT.md: Tray Embed, Room, Obsidian Plugin.
 import { Notice } from 'obsidian';
@@ -36,9 +36,8 @@ export interface ObsidianTray {
 }
 
 /** Puts the tray over the workspace. */
-export function startObsidianTray(options: { settings: TraySettings; identity: TrayIdentity; theme: EmbedTheme }): ObsidianTray {
-    const host = document.body.querySelector<HTMLElement>('.app-container') ?? document.body;
-    const container = host.createDiv({ cls: 'dice-plus-tray' });
+export function startObsidianTray(options: { host: HTMLElement; settings: TraySettings; identity: TrayIdentity; theme: EmbedTheme }): ObsidianTray {
+    const container = options.host.createDiv({ cls: 'dice-plus-tray' });
 
     const tray = new DicePlusTray({
         apiKey: OBSIDIAN_ACCESS_KEY,

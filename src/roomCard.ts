@@ -313,7 +313,7 @@ export function mountRoomCard(el: HTMLElement, tray: ObsidianTray): () => void {
 
     function leaveButton() {
         const actions = el.createDiv({ cls: 'dice-plus-room-actions' });
-        new ButtonComponent(actions).setButtonText('Leave Room').setWarning().onClick(() => attempt(tray.tray.leaveRoom()));
+        new ButtonComponent(actions).setButtonText('Leave Room').setDestructive().onClick(() => attempt(tray.tray.leaveRoom()));
     }
 
     const stopRefused = tray.tray.on('link-refused', event => {

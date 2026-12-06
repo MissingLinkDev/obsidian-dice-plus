@@ -1,11 +1,11 @@
 // The Obsidian Plugin's settings: what it keeps in the vault's data.json (how
 // the dice roll and look, the accent, the player's name and color, Roll Chip
 // scanning and the Base Roll), and the settings tab, the plugin's only
-// settings UI (ADR 0018): Room, Player, Roll Chips, Dice and Appearance.
-// Changes apply at once and the tab keeps its scroll; the Room card
-// (roomCard.ts) follows the Room on its own. Called by main.ts.
+// settings UI (ADR 0018): Room, Player, Roll Chips, Dice and Appearance,
+// declared so Obsidian's settings search finds them. Changes apply at once;
+// the Room card (roomCard.ts) follows the Room on its own. Called by main.ts.
 // CONTEXT.md: Room, Base Roll, Obsidian Theme.
-import { Notice, PluginSettingTab, Setting, type App, type Plugin } from 'obsidian';
+import { Notice, PluginSettingTab, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
 import type { SettleTime, TraySettings } from '@dice-plus/sdk';
 import { BASE_ROLL_PRESETS, DEFAULT_BASE_ROLL, cleanBaseRoll } from './notation';
 import { DEFAULT_ACCENT, isHexColor } from './obsidianTheme';
@@ -130,122 +130,174 @@ export interface SettingsHost extends Plugin {
 /** A player's name and color before they pick their own */
 export const DEFAULT_PROFILE = { name: 'Player', color: DEFAULT_ACCENT };
 
-export class DicePlusSettingTab extends PluginSettingTab {
-    private unmountRoom: (() => void) | null = null;
+/** The dice settings a control may set, by their key in DiceSettings */
+const DICE_KEYS = ['settleTime', 'clearDelaySeconds', 'sound', 'graphicsQuality', 'critHighlight', 'critEffects', 'critStyle'] as const;
+type DiceKey = typeof DICE_KEYS[number];
+const isDiceKey = (key: string): key is DiceKey => (DICE_KEYS as readonly string[]).includes(key);
 
+/**
+ * The settings tab, declared so Obsidian draws it and finds its settings in
+ * settings search. Controls read and write through getControlValue and
+ * setControlValue; the Room card, the Base Roll and the accent draw their
+ * own rows.
+ */
+export class DicePlusSettingTab extends PluginSettingTab {
     constructor(app: App, private readonly plugin: SettingsHost) {
         super(app, plugin);
     }
 
-    hide() {
-        this.unmountRoom?.();
-        this.unmountRoom = null;
+    getSettingDefinitions(): SettingDefinitionItem[] {
+        const dice = () => this.plugin.data.dice;
+        return [
+            {
+                type: 'group',
+                heading: 'Room',
+                items: [{
+                    name: 'Room',
+                    aliases: ['Room Code', 'Passcode', 'Host', 'Join', 'Players'],
+                    render: setting => this.renderRoom(setting),
+                }],
+            },
+            {
+                type: 'group',
+                heading: 'Player',
+                items: [
+                    {
+                        name: 'Name',
+                        desc: 'What others in a Room see.',
+                        control: { type: 'text', key: 'name', validate: (value: string) => (value.trim() ? undefined : 'Your name can\'t be empty.') },
+                    },
+                    { name: 'Color', desc: 'Your dice results in a Room are edged in it.', control: { type: 'color', key: 'color' } },
+                ],
+            },
+            {
+                type: 'group',
+                heading: 'Roll Chips',
+                items: [
+                    {
+                        name: 'Find notation in notes',
+                        desc: 'Turn 2d6+3 and bonuses like Stealth +5 in your notes into chips. `dice:` chips always work.',
+                        control: { type: 'toggle', key: 'scanText' },
+                    },
+                    {
+                        name: 'Base Roll',
+                        desc: 'What a bare bonus rolls: +5 rolls 1d20+5 with a d20.',
+                        aliases: ['Bonus'],
+                        render: setting => this.renderBaseRoll(setting),
+                    },
+                ],
+            },
+            {
+                type: 'group',
+                heading: 'Dice',
+                items: [
+                    { name: 'Sound', control: { type: 'toggle', key: 'sound' } },
+                    { name: 'Settle time', desc: 'How long dice tumble before they settle.', control: { type: 'dropdown', key: 'settleTime', options: SETTLE_TIMES } },
+                    {
+                        name: 'Clear dice after',
+                        desc: 'Seconds the dice stay after a roll.',
+                        control: { type: 'slider', key: 'clearDelaySeconds', min: 1, max: 10, step: 1, displayFormat: value => `${value} s` },
+                    },
+                    { name: 'Graphics quality', control: { type: 'dropdown', key: 'graphicsQuality', options: QUALITIES } },
+                    { name: 'Critical highlight', desc: 'Mark the highest and lowest results.', control: { type: 'toggle', key: 'critHighlight' } },
+                    { name: 'Critical effects', desc: 'Play an effect on a critical result.', control: { type: 'toggle', key: 'critEffects' } },
+                    { name: 'Effect style', control: { type: 'dropdown', key: 'critStyle', options: CRIT_STYLES }, visible: () => dice().critEffects },
+                ],
+            },
+            {
+                type: 'group',
+                heading: 'Appearance',
+                items: [{
+                    name: 'Accent color',
+                    desc: "Buttons, chips and highlights. Everything else follows Obsidian's theme.",
+                    render: setting => this.renderAccent(setting),
+                }],
+            },
+        ];
     }
 
-    display() {
-        const { containerEl } = this;
-        // Redrawing must not throw the player back to the top
-        const scroll = containerEl.scrollTop;
-        this.hide();
-        containerEl.empty();
-        this.roomSection(containerEl, this.plugin.tray);
-        this.playerSection(containerEl);
-        this.chipSection(containerEl);
-        this.diceSection(containerEl);
-        this.appearanceSection(containerEl);
-        containerEl.scrollTop = scroll;
+    getControlValue(key: string): unknown {
+        const { data } = this.plugin;
+        if (key === 'name') return (data.profile ?? DEFAULT_PROFILE).name;
+        if (key === 'color') return (data.profile ?? DEFAULT_PROFILE).color;
+        if (key === 'scanText') return data.scanText;
+        if (isDiceKey(key)) return data.dice[key];
+        return undefined;
     }
 
-    /** The Room card (roomCard.ts), which follows the Room live on its own. */
-    private roomSection(el: HTMLElement, tray: ObsidianTray | null) {
-        new Setting(el).setName('Room').setHeading();
+    async setControlValue(key: string, value: unknown): Promise<void> {
+        const profile = this.plugin.data.profile ?? DEFAULT_PROFILE;
+        if (key === 'name' && typeof value === 'string' && value.trim()) this.plugin.setProfile({ ...profile, name: value.trim() });
+        if (key === 'color' && isHexColor(value)) this.plugin.setProfile({ ...profile, color: value });
+        if (key === 'scanText' && typeof value === 'boolean') {
+            this.plugin.data.scanText = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshChips();
+        }
+        if (isDiceKey(key)) {
+            this.plugin.updateDice({ [key]: value });
+            // Effect style shows only while effects are on
+            if (key === 'critEffects') this.refreshDomState();
+        }
+    }
+
+    /** The Room card (roomCard.ts) in place of the row, following the Room live on its own. */
+    private renderRoom(setting: Setting): () => void {
+        const el = setting.settingEl;
+        el.empty();
+        const tray = this.plugin.tray;
         if (!tray) {
-            el.createEl('p', { text: 'Dice+ is still starting.', cls: 'setting-item-description' });
-            return;
+            el.createDiv({ cls: 'setting-item-description', text: 'Dice+ is still starting.' });
+            return () => {};
         }
         // Drawn with Obsidian's settings card variables (styles.css), so it sits among the theme's cards
-        this.unmountRoom = mountRoomCard(el.createDiv({ cls: 'dice-plus-room-card' }), tray);
+        return mountRoomCard(el.createDiv({ cls: 'dice-plus-room-card' }), tray);
     }
 
-    private playerSection(el: HTMLElement) {
-        new Setting(el).setName('Player').setHeading();
-        const profile = this.plugin.data.profile ?? DEFAULT_PROFILE;
-        new Setting(el).setName('Name').setDesc('What others in a Room see.')
-            .addText(text => text.setValue(profile.name).onChange(name => {
-                if (name.trim()) this.plugin.setProfile({ ...profile, name: name.trim() });
-            }));
-        new Setting(el).setName('Color')
-            .addColorPicker(picker => picker.setValue(profile.color).onChange(color => this.plugin.setProfile({ ...profile, color })));
-    }
-
-    private chipSection(el: HTMLElement) {
-        new Setting(el).setName('Roll Chips').setHeading();
-        new Setting(el).setName('Find notation in notes').setDesc('Turn 2d6+3 and bonuses like Stealth +5 in your notes into chips. `dice:` chips always work.')
-            .addToggle(toggle => toggle.setValue(this.plugin.data.scanText).onChange(async value => {
-                this.plugin.data.scanText = value;
-                await this.plugin.saveSettings();
-                this.plugin.refreshChips();
-            }));
+    /** A preset, or Custom with its own notation in the box beside it. */
+    private renderBaseRoll(setting: Setting): void {
         const presets = BASE_ROLL_PRESETS.map(preset => preset.roll);
-        const custom = !presets.includes(this.plugin.data.baseRoll);
-        new Setting(el).setName('Base Roll').setDesc('What a bare bonus rolls: +5 rolls 1d20+5 with a d20.')
+        const save = async (roll: string) => {
+            this.plugin.data.baseRoll = roll;
+            await this.plugin.saveSettings();
+            this.plugin.refreshChips();
+        };
+        let custom = !presets.includes(this.plugin.data.baseRoll);
+        let box: TextComponent | null = null;
+        setting
             .addDropdown(dropdown => {
                 for (const preset of BASE_ROLL_PRESETS) dropdown.addOption(preset.roll, preset.label);
                 dropdown.addOption('custom', 'Custom');
                 dropdown.setValue(custom ? 'custom' : this.plugin.data.baseRoll).onChange(async value => {
-                    if (value === 'custom') return this.display();
-                    this.plugin.data.baseRoll = value;
-                    await this.plugin.saveSettings();
-                    this.plugin.refreshChips();
-                    this.display();
+                    custom = value === 'custom';
+                    box?.setDisabled(!custom);
+                    if (custom) return box?.inputEl.focus();
+                    box?.setValue('');
+                    await save(value);
                 });
             })
             .addText(text => {
+                box = text;
                 text.setPlaceholder('2d10').setValue(custom ? this.plugin.data.baseRoll : '').setDisabled(!custom);
                 text.inputEl.addEventListener('change', () => {
                     const roll = cleanBaseRoll(text.getValue());
                     if (!roll) return void new Notice('That is not a roll Dice+ can add a bonus to.');
-                    this.plugin.data.baseRoll = roll;
-                    void this.plugin.saveSettings().then(() => this.plugin.refreshChips());
+                    void save(roll);
                 });
             });
     }
 
-    private diceSection(el: HTMLElement) {
-        const dice = this.plugin.data.dice;
-        const update = (patch: Partial<DiceSettings>) => this.plugin.updateDice(patch);
-        new Setting(el).setName('Dice').setHeading();
-        new Setting(el).setName('Sound').addToggle(toggle => toggle.setValue(dice.sound).onChange(sound => update({ sound })));
-        new Setting(el).setName('Settle time').setDesc('How long dice tumble before they settle.')
-            .addDropdown(dropdown => {
-                for (const [value, label] of Object.entries(SETTLE_TIMES)) dropdown.addOption(value, label);
-                dropdown.setValue(dice.settleTime).onChange(value => update({ settleTime: value as SettleTime }));
-            });
-        new Setting(el).setName('Clear dice after').setDesc('Seconds the dice stay after a roll.')
-            .addSlider(slider => slider.setLimits(1, 10, 1).setValue(dice.clearDelaySeconds).setDynamicTooltip()
-                .onChange(clearDelaySeconds => update({ clearDelaySeconds })));
-        new Setting(el).setName('Graphics quality')
-            .addDropdown(dropdown => {
-                for (const [value, label] of Object.entries(QUALITIES)) dropdown.addOption(value, label);
-                dropdown.setValue(dice.graphicsQuality).onChange(value => update({ graphicsQuality: value as GraphicsQuality }));
-            });
-        new Setting(el).setName('Critical highlight').setDesc('Mark the highest and lowest results.')
-            .addToggle(toggle => toggle.setValue(dice.critHighlight).onChange(critHighlight => update({ critHighlight })));
-        new Setting(el).setName('Critical effects')
-            .addDropdown(dropdown => {
-                for (const [value, label] of Object.entries(CRIT_STYLES)) dropdown.addOption(value, label);
-                dropdown.setValue(dice.critStyle).onChange(value => update({ critStyle: value as CritStyle }));
+    /** The accent picker, with a button back to Sky. */
+    private renderAccent(setting: Setting): void {
+        let picker: ColorComponent | null = null;
+        setting
+            .addColorPicker(component => {
+                picker = component;
+                component.setValue(this.plugin.data.accent).onChange(accent => this.plugin.setAccent(accent));
             })
-            .addToggle(toggle => toggle.setValue(dice.critEffects).onChange(critEffects => update({ critEffects })));
-    }
-
-    private appearanceSection(el: HTMLElement) {
-        new Setting(el).setName('Appearance').setHeading();
-        new Setting(el).setName('Accent color').setDesc("Buttons, chips and highlights. Everything else follows Obsidian's theme.")
-            .addColorPicker(picker => picker.setValue(this.plugin.data.accent).onChange(accent => this.plugin.setAccent(accent)))
             .addExtraButton(button => button.setIcon('rotate-ccw').setTooltip('Sky (default)').onClick(() => {
+                picker?.setValue(DEFAULT_ACCENT);
                 this.plugin.setAccent(DEFAULT_ACCENT);
-                this.display();
             }));
     }
 }

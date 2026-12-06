@@ -716,13 +716,10 @@ body.theme-dark {
     cursor: pointer;
 }
 
-/* The Room card in settings, drawn as the theme draws its settings cards */
+/* The Room card in settings: one row of the Room group, whose box Obsidian draws */
 .dice-plus-room-card {
-    background-color: var(--setting-items-background, var(--background-secondary));
-    border: var(--setting-items-border-width, 0) solid var(--setting-items-border-color, transparent);
-    border-radius: var(--setting-items-radius, var(--radius-l));
-    padding: var(--size-4-4);
-    margin-bottom: var(--size-4-2);
+    flex: 1;
+    min-width: 0;
 }
 
 .dice-plus-room-card {

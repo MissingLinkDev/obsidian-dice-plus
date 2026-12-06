@@ -58,7 +58,7 @@ export function rolledChipButton(notation: string, total: string, choices: ModMe
 /** Plain text under `el` worth scanning, with what we must skip already left out. */
 function textNodes(el: HTMLElement): Text[] {
     const nodes: Text[] = [];
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    const walker = el.doc.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
             if (node.nodeType === Node.ELEMENT_NODE) return (node as Element).matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
             return node.nodeValue && /\d/.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
