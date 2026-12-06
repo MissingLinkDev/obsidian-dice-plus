@@ -62,18 +62,25 @@ body.theme-dark {
     color: var(--text-error);
 }
 
-/* The tray over the workspace: transparent and click-through. When the plugin
-   is turned back on, Obsidian adds these styles after the tray starts, and the
-   SDK pins a container it sees as static with an inline position: !important
-   wins it back. */
+/* The tray over the workspace: transparent and click-through */
 .dice-plus-tray,
 .dice-plus-result-layer {
-    position: fixed !important;
+    position: fixed;
     inset: 0;
     pointer-events: none;
 }
 .dice-plus-tray {
     z-index: var(--layer-popover);
+}
+/* What the SDK frames into, inside the tray and the bag. When the plugin is
+   turned back on, Obsidian adds these styles after the embeds start, and the
+   SDK pins a container it sees as static with an inline position: relative.
+   Sized to fill its parent, it fills it either way. */
+.dice-plus-embed {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
 }
 .dice-plus-result-layer {
     z-index: calc(var(--layer-popover) + 1);
@@ -92,8 +99,7 @@ body.theme-dark {
     background: var(--background-modifier-cover);
 }
 .dice-plus-bag {
-    /* !important for the same reason as the tray's */
-    position: fixed !important;
+    position: fixed;
     z-index: calc(var(--layer-modal) + 1);
     left: 50%;
     top: 50%;

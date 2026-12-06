@@ -1,11 +1,16 @@
 # A version tag (1.0.0, no "v", matching manifest.json) builds the plugin and
-# opens a draft GitHub release with the three files Obsidian installs.
+# publishes a GitHub release with the three files Obsidian installs, attested
+# as built here. Published at once: Obsidian checks the manifest on main
+# against releases, so a draft leaves a window where they disagree.
 name: Release
 on:
   push:
     tags: ['*']
 permissions:
   contents: write
+  # Artifact attestations: proof the release files were built from this repo
+  id-token: write
+  attestations: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -18,7 +23,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Draft release
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" dist/main.js dist/manifest.json dist/styles.css
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes dist/main.js dist/manifest.json dist/styles.css

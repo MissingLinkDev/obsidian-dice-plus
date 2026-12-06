@@ -37,7 +37,10 @@ export interface ObsidianTray {
 
 /** Puts the tray over the workspace. */
 export function startObsidianTray(options: { host: HTMLElement; settings: TraySettings; identity: TrayIdentity; theme: EmbedTheme }): ObsidianTray {
-    const container = options.host.createDiv({ cls: 'dice-plus-tray' });
+    // The wrapper is ours and fixed by styles.css; the SDK gets the frame inside it,
+    // which fills the wrapper whether or not the SDK pinned it relative
+    const wrapper = options.host.createDiv({ cls: 'dice-plus-tray' });
+    const container = wrapper.createDiv({ cls: 'dice-plus-embed' });
 
     const tray = new DicePlusTray({
         apiKey: OBSIDIAN_ACCESS_KEY,
@@ -94,7 +97,7 @@ export function startObsidianTray(options: { host: HTMLElement; settings: TraySe
         },
         destroy() {
             tray.destroy();
-            container.remove();
+            wrapper.remove();
         },
     };
 }

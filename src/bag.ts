@@ -52,7 +52,8 @@ export function startObsidianBag(body: HTMLElement, theme: EmbedTheme): Obsidian
 
     const bag = new DicePlusBag({
         apiKey: OBSIDIAN_ACCESS_KEY,
-        container: panel,
+        // Inside the panel, which is ours: the SDK may pin its container relative
+        container: panel.createDiv({ cls: 'dice-plus-embed' }),
         baseUrl: EMBED_BASE_URL,
         theme,
     });

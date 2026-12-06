@@ -54,6 +54,7 @@ Dice+ draws its dice tray and Dice Bag from `dice-plus.missinglinkdev.com`, so i
 - Rooms connect to the Dice+ relay at `relay.dice-plus.missinglinkdev.com` while you are in one. Your name, color and rolls are shared with the players in that Room.
 - A Patreon account is optional. Signing in opens Patreon in your browser. Signed in, your bag is backed up to Dice+, and for patrons your roll history and stats too.
 - Nothing in your notes is sent anywhere. Only the notation you roll leaves the plugin.
+- The clipboard is used only when you click a copy button for a Room Code or passcode in settings, to put it there. Dice+ never reads the clipboard.
 
 ## Installing
 
