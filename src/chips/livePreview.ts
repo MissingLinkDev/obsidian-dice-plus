@@ -3,14 +3,16 @@
 // clicking beside it or with the arrow keys), and our `dice:` / `dice-mod:` inline
 // code becomes a chip button unless the cursor is in it. A plain click rolls,
 // right-click opens the controls; a rolled `dice-mod:` shows its total and a
-// click offers Reroll, Reset and Keep as text. Code, links, frontmatter and math are skipped;
-// with Atlas VTT on, plain text is left to Atlas, which marks it itself.
+// click offers Reroll, Reset and Keep as text. Code, links, frontmatter and math are skipped.
+// With Atlas VTT on, our clicks run before Atlas's, and a Ctrl/Cmd-click on a
+// mark only Atlas made rolls on Dice+ too.
 // Registered by main.ts. CONTEXT.md: Roll Chip.
-import { editorInfoField, editorLivePreviewField } from 'obsidian';
+import { Keymap, editorInfoField, editorLivePreviewField } from 'obsidian';
 import { syntaxTree } from '@codemirror/language';
-import { RangeSetBuilder, StateEffect } from '@codemirror/state';
+import { Prec, RangeSetBuilder, StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { findRollChips, readInlineCode, type InlineRoll } from '../rollChips';
+import { wholeNotation } from '../notation';
 import { chipButton, rolledChipButton } from './readingView';
 import type { ChipActions } from './chipActions';
 
@@ -57,12 +59,12 @@ interface Found {
     decoration: Decoration;
 }
 
-function build(view: EditorView, actions: ChipActions, yieldPlainText: () => boolean): DecorationSet {
+function build(view: EditorView, actions: ChipActions): DecorationSet {
     const builder = new RangeSetBuilder<Decoration>();
     const { state } = view;
     if (!state.field(editorLivePreviewField, false)) return builder.finish();
     const selection = state.selection.main;
-    const scanText = actions.scanText() && !yieldPlainText();
+    const scanText = actions.scanText();
     const sourcePath = state.field(editorInfoField, false)?.file?.path;
     const found: Found[] = [];
 
@@ -138,38 +140,57 @@ function build(view: EditorView, actions: ChipActions, yieldPlainText: () => boo
     return builder.finish();
 }
 
-/** The Live Preview extension; `yieldPlainText` is true while Atlas VTT marks plain text itself. */
-export function livePreviewChips(actions: ChipActions, yieldPlainText: () => boolean) {
-    return ViewPlugin.fromClass(class {
+/**
+ * The notation a click in the editor should roll: our chip's, or, on the
+ * Ctrl/Cmd-click Atlas VTT rolls with, the formula of an Atlas mark we didn't
+ * chip when it is whole Dice+ notation. A plain click on Atlas's mark still edits.
+ */
+function clickedNotation(event: MouseEvent, actions: ChipActions): string | null {
+    // Duck-typed: a popout window's elements aren't this window's Element
+    const el = event.target && 'closest' in event.target ? event.target as Element : null;
+    const chip = el?.closest<HTMLElement>('.dice-plus-chip-text');
+    if (chip) return chip.dataset.notation ?? chip.textContent ?? '';
+    if (event.type !== 'mousedown' || !Keymap.isModEvent(event) || !actions.scanText()) return null;
+    const atlas = el?.closest<HTMLElement>('.atlas-editor-dice');
+    return atlas ? wholeNotation(atlas.dataset.formula ?? '') : null;
+}
+
+/**
+ * The Live Preview extension, in two parts: the chips at lowest precedence, so
+ * our mark wraps a mark Atlas VTT puts on the same notation instead of being
+ * split by it, and the clicks at high precedence, so they run before Atlas's.
+ */
+export function livePreviewChips(actions: ChipActions) {
+    const chips = ViewPlugin.fromClass(class {
         decorations: DecorationSet;
 
         constructor(view: EditorView) {
-            this.decorations = build(view, actions, yieldPlainText);
+            this.decorations = build(view, actions);
         }
 
         update(update: ViewUpdate) {
             const refreshed = update.transactions.some(tr => tr.effects.some(effect => effect.is(refreshChipsEffect)));
             if (refreshed || update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged) {
-                this.decorations = build(update.view, actions, yieldPlainText);
+                this.decorations = build(update.view, actions);
             }
         }
-    }, {
-        decorations: plugin => plugin.decorations,
-        eventHandlers: {
-            mousedown(event: MouseEvent) {
-                const chip = (event.target as HTMLElement | null)?.closest<HTMLElement>('.dice-plus-chip-text');
-                if (!chip || event.button !== 0) return false;
-                event.preventDefault();
-                actions.roll(chip.dataset.notation ?? chip.textContent ?? '');
-                return true;
-            },
-            contextmenu(event: MouseEvent) {
-                const chip = (event.target as HTMLElement | null)?.closest<HTMLElement>('.dice-plus-chip-text');
-                if (!chip) return false;
-                event.preventDefault();
-                actions.edit(chip.dataset.notation ?? chip.textContent ?? '');
-                return true;
-            },
+    }, { decorations: plugin => plugin.decorations });
+    const clicks = EditorView.domEventHandlers({
+        mousedown(event) {
+            if (event.button !== 0) return false;
+            const notation = clickedNotation(event, actions);
+            if (!notation) return false;
+            event.preventDefault();
+            actions.roll(notation);
+            return true;
+        },
+        contextmenu(event) {
+            const notation = clickedNotation(event, actions);
+            if (!notation) return false;
+            event.preventDefault();
+            actions.edit(notation);
+            return true;
         },
     });
+    return [Prec.lowest(chips), Prec.high(clicks)];
 }

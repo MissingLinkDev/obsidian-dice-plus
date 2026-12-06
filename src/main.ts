@@ -14,7 +14,7 @@ import { startResultPopup, type ResultPopup } from './resultCard';
 import { DicePlusPanelView, PANEL_VIEW } from './panelView';
 import type { ResultActions } from './resultView';
 import { DEFAULT_PROFILE, DicePlusSettingTab, parseData, traySettings, type DiceSettings, type PluginData, type SettingsHost } from './settings';
-import { processFence, processReadingView, READING_SORT_ORDER } from './chips/readingView';
+import { BEFORE_ATLAS_SORT_ORDER, processFence, processReadingView, READING_SORT_ORDER, takeOverAtlasLinks } from './chips/readingView';
 import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
 import { applyAccentVariables, clearAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
 import type { ChipActions } from './chips/chipActions';
@@ -49,13 +49,20 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.registerCommands();
 
         const actions = this.chipActions();
-        this.registerMarkdownPostProcessor((el, ctx) => processReadingView(el, ctx, actions), READING_SORT_ORDER);
+        // With Atlas VTT on, our chips go in before Atlas's pass and its leftover links come after
+        this.registerMarkdownPostProcessor((el, ctx) => {
+            if (this.atlasEnabled()) processReadingView(el, ctx, actions);
+        }, BEFORE_ATLAS_SORT_ORDER);
+        this.registerMarkdownPostProcessor((el, ctx) => {
+            if (!this.atlasEnabled()) processReadingView(el, ctx, actions);
+            else if (actions.scanText()) takeOverAtlasLinks(el, actions);
+        }, READING_SORT_ORDER);
         try {
             this.registerMarkdownCodeBlockProcessor('dice-plus', (source, el) => processFence(source, el, actions));
         } catch (error) {
             console.warn('[Dice+] The dice-plus code block is taken by another plugin:', error);
         }
-        this.registerEditorExtension(livePreviewChips(actions, () => this.atlasEnabled()));
+        this.registerEditorExtension(livePreviewChips(actions));
 
         this.registerEvent(this.app.workspace.on('css-change', () => this.applyTheme()));
         // A popout window gets the accent too, for the chips in its notes

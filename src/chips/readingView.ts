@@ -1,18 +1,26 @@
 // Roll Chips in Reading view: a Markdown post-processor turning notation in a
 // note's plain text, and our `dice:` / `dice-mod:` inline code, into buttons, and
-// the `dice-plus` fence into a list of them. It runs after other plugins
-// (sortOrder) so it can leave alone what Atlas VTT or Dice Roller already
-// made a chip, and it skips code, links and frontmatter. Registered by
+// the `dice-plus` fence into a list of them. It skips code, links and
+// frontmatter. Alone it runs after other plugins (sortOrder), leaving what Dice
+// Roller already made a chip; with Atlas VTT on it runs before Atlas instead,
+// and afterwards takes over the dice links Atlas still made in the note, so
+// notes roll on Dice+ while Atlas's statblocks keep their own. Registered by
 // main.ts; what a chip does is ChipActions'. CONTEXT.md: Roll Chip.
 import type { MarkdownPostProcessorContext } from 'obsidian';
 import { findRollChips, readInlineCode } from '../rollChips';
-import { withLabel } from '../notation';
+import { wholeNotation, withLabel } from '../notation';
 import type { ModChipTarget } from '../diceMod';
 import type { ChipActions } from './chipActions';
 import { showModMenu, type ModMenuChoices } from './modMenu';
 
 /** After Atlas VTT and Dice Roller (both run at 0), so their chips are already in the DOM */
 export const READING_SORT_ORDER = 100;
+
+/** Before Atlas VTT (0): our chips are buttons, which Atlas leaves alone */
+export const BEFORE_ATLAS_SORT_ORDER = -100;
+
+/** Atlas VTT's statblocks: their dice links carry the creature's ability and stay Atlas's */
+const ATLAS_STATBLOCK = '.atlas-statblock, .atlas-statblock-fence, .atlas-sb-markdown';
 
 /** Never scanned: code, links, frontmatter and properties, math, other plugins' chips, our own */
 const SKIP = [
@@ -130,6 +138,19 @@ export function processReadingView(el: HTMLElement, ctx: MarkdownPostProcessorCo
     }
     if (!actions.scanText()) return;
     for (const node of textNodes(el)) chipText(node, actions);
+}
+
+/**
+ * Atlas VTT's dice links left in a note after our pass (notation we don't find,
+ * like a bare "d20") become our chips, so every roll in a note is a Dice+ roll.
+ * A link whose formula isn't whole Dice+ notation stays Atlas's.
+ */
+export function takeOverAtlasLinks(el: HTMLElement, actions: ChipActions): void {
+    for (const link of Array.from(el.querySelectorAll<HTMLElement>('.atlas-dice-link'))) {
+        if (link.closest(ATLAS_STATBLOCK)) continue;
+        const notation = wholeNotation(link.dataset.formula ?? link.textContent ?? '');
+        if (notation) link.replaceWith(chipButton(notation, actions, link.textContent ?? notation));
+    }
 }
 
 /** The `dice-plus` fence: one chip per line ("Label: notation" or just notation); the label goes with the roll, into results and history. */
