@@ -40,6 +40,19 @@ body.theme-dark {
     font-variant-numeric: tabular-nums;
     background: color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 12%, transparent);
 }
+/* Atlas VTT's stat block links that roll on Dice+: our chip, not Atlas's underlined link */
+.atlas-dice-link.dice-plus-chip {
+    color: var(--dice-plus-accent, var(--text-accent));
+    font-weight: inherit;
+    text-decoration: none;
+    border-radius: var(--radius-s);
+    padding: 0 0.3em;
+    margin: 0;
+}
+.atlas-dice-link.dice-plus-chip:hover,
+.atlas-dice-link.dice-plus-chip:focus-visible {
+    background: color-mix(in srgb, var(--dice-plus-accent, var(--interactive-accent)) 15%, transparent);
+}
 /* In Live Preview a plain-text chip is still text being edited */
 .cm-content .dice-plus-chip-text {
     padding: 0 0.15em;

@@ -2,6 +2,15 @@
 
 # Dice+ for Obsidian
 
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/compatible-with-atlas-vtt-dark.svg">
+    <img src="assets/compatible-with-atlas-vtt-light.svg" alt="Compatible with Atlas VTT" width="188" height="28">
+  </picture>
+</p>
+
+Dice+ is a community extension. It is not made, endorsed or supported by Atlas VTT or Atlas Online. For help with Dice+, [open an issue](https://github.com/MissingLinkDev/obsidian-dice-plus/issues).
+
 3D physics dice in your notes. Click dice notation to roll it on a tray that drops across your workspace, use the dice controls in the sidebar, bring your Dice+ bag, and roll together in shared Rooms with players on Owlbear Rodeo or the web.
 
 Dice+ is a dice roller for tabletop games: [dice-plus.missinglinkdev.com](https://dice-plus.missinglinkdev.com).
@@ -57,11 +66,6 @@ Dice+ draws its dice tray and Dice Bag from `dice-plus.missinglinkdev.com`, so i
 - Nothing in your notes is sent anywhere. Only the notation you roll leaves the plugin.
 - The clipboard is used only when you click a copy button for a Room Code or passcode in settings, to put it there. Dice+ never reads the clipboard.
 
-## Installing
-
-Until Dice+ is in the community plugin list, install it with [BRAT](https://github.com/TfTHacker/obsidian42-brat): add the beta plugin `MissingLinkDev/obsidian-dice-plus`.
-
-Desktop only for now.
 
 ## Building
 

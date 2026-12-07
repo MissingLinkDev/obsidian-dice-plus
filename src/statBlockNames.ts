@@ -3,6 +3,24 @@
 // keeps it. Pure; statBlocks.ts reads the notes and blocks, and the tests
 // share it. CONTEXT.md: Roll As.
 
+/** Every minus a plugin may write: hyphen, its look-alikes, the minus sign */
+const MODIFIER = /^([+\-‐‑‒–−])\s*(\d{1,3})$/;
+
+/**
+ * A stat block's bare modifier ("+4", Atlas's ability, save, skill and
+ * initiative links) as the roll it stands for: the Base Roll plus it, or a
+ * d20 with the Base Roll off, since the block marked it a d20 roll. Null for
+ * anything that isn't one modifier.
+ */
+export function modifierRoll(formula: string, baseRoll: string): string | null {
+    const match = MODIFIER.exec(formula.trim());
+    if (!match) return null;
+    const base = baseRoll === 'off' ? '1d20' : baseRoll;
+    const amount = Number(match[2]);
+    if (amount === 0) return base;
+    return `${base}${match[1] === '+' ? '+' : '-'}${amount}`;
+}
+
 /** The longest name a roll may be made in, as Dice+ keeps it */
 const NAME_MAX = 40;
 

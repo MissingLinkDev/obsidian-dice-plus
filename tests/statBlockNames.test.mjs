@@ -4,7 +4,7 @@
 // in Obsidian (probe vault A, Assassin.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanName, noteRollAs } from '../src/statBlockNames.ts';
+import { cleanName, modifierRoll, noteRollAs } from '../src/statBlockNames.ts';
 
 test('a stat block note rolls in its name, else its file name', () => {
     assert.equal(noteRollAs({ statblock: true, name: 'Assassin' }, 'Assassin'), 'Assassin');
@@ -25,4 +25,13 @@ test('a name read off a block loses its trailing colon or period and is capped',
     assert.equal(cleanName('Multiattack:'), 'Multiattack');
     assert.equal(cleanName('x'.repeat(80)).length, 40);
     assert.equal(cleanName(null), '');
+});
+
+test('a stat block\'s bare modifier rolls on the Base Roll, or a d20 with it off', () => {
+    assert.equal(modifierRoll('+4', '1d20'), '1d20+4');
+    assert.equal(modifierRoll('-1', '2d12'), '2d12-1');
+    assert.equal(modifierRoll('−2', '1d20'), '1d20-2');
+    assert.equal(modifierRoll('+0', '1d20'), '1d20');
+    assert.equal(modifierRoll(' +10 ', 'off'), '1d20+10');
+    for (const other of ['1d6+4', '+4 fire', '4', '', '+1234']) assert.equal(modifierRoll(other, '1d20'), null, other);
 });

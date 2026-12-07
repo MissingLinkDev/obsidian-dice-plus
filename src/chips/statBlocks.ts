@@ -4,12 +4,13 @@
 // VTT or Fantasy Statblocks block, that block's name; elsewhere in a note
 // marked `statblock: true`, the note's `name`, or its file name. Also takes
 // over the dice those plugins draw inside their blocks (Atlas's links, Dice
-// Roller's chips) and chips the text Atlas leaves plain. Wired up by main.ts;
+// Roller's chips; Atlas's taken links wear our chip's look) and chips the
+// text Atlas leaves plain. Wired up by main.ts;
 // readingView and livePreview pass each chip's origin.
 // CONTEXT.md: Roll Chip, Roll As.
 import type { App } from 'obsidian';
 import { wholeNotation } from '../notation';
-import { cleanName, noteRollAs } from '../statBlockNames';
+import { cleanName, modifierRoll, noteRollAs } from '../statBlockNames';
 import type { ChipActions } from './chipActions';
 import { chipText, textNodes } from './readingView';
 
@@ -68,12 +69,15 @@ export function statBlockRoll(app: App, origin: ChipOrigin | undefined): StatBlo
 /**
  * The notation another plugin's dice in a stat block roll, when Dice+ can roll
  * it: Atlas's links (not hit points, which Atlas writes to its token) and Dice
- * Roller's chips. Null for anything else, which stays that plugin's.
+ * Roller's chips. Atlas's ability, save, skill and initiative links hold only
+ * the modifier ("+4"), rolled on the Base Roll. Null for anything else, which
+ * stays that plugin's.
  */
-export function takenDice(el: Element): { die: HTMLElement; notation: string } | null {
+export function takenDice(el: Element, baseRoll: string): { die: HTMLElement; notation: string } | null {
     const die = el.closest<HTMLElement>('.atlas-dice-link, .dice-roller[data-dice]');
     if (!die?.closest(STAT_BLOCK) || die.closest('[data-hit-points]')) return null;
-    const notation = wholeNotation(die.dataset.formula ?? die.dataset.dice ?? '');
+    const formula = die.dataset.formula ?? die.dataset.dice ?? '';
+    const notation = wholeNotation(formula) ?? modifierRoll(formula, baseRoll);
     return notation ? { die, notation } : null;
 }
 
@@ -95,7 +99,7 @@ export function watchStatBlocks(doc: Document, actions: ChipActions, sourcePathO
         if (event.ctrlKey || event.metaKey) return;
         if (event instanceof win.KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
         const el = event.target && 'closest' in event.target ? event.target as Element : null;
-        const taken = el ? takenDice(el) : null;
+        const taken = el ? takenDice(el, actions.baseRoll()) : null;
         if (!taken) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -110,6 +114,13 @@ export function watchStatBlocks(doc: Document, actions: ChipActions, sourcePathO
         timer = 0;
         const blocks = [...pending];
         pending.clear();
+        const baseRoll = actions.baseRoll();
+        // Atlas's links Dice+ rolls look like our chips; the ones it leaves (hit points) keep Atlas's look
+        for (const block of blocks) {
+            block.querySelectorAll<HTMLElement>('.atlas-dice-link').forEach(link => {
+                link.toggleClass('dice-plus-chip', takenDice(link, baseRoll) !== null);
+            });
+        }
         if (!actions.scanText()) return;
         for (const block of blocks) {
             if (!block.isConnected) continue;
