@@ -135,8 +135,10 @@ export function watchStatBlocks(doc: Document, actions: ChipActions, sourcePathO
             const target = record.target as Element;
             const inside = target.closest?.(ATLAS_BLOCK);
             if (inside) pending.add(inside);
-            for (const node of Array.from(record.addedNodes)) {
-                if (!(node instanceof win.Element)) continue;
+            for (const added of Array.from(record.addedNodes)) {
+                // nodeType, not instanceof or instanceOf(): safe in every window on every Obsidian since minAppVersion
+                if (added.nodeType !== Node.ELEMENT_NODE) continue;
+                const node = added as Element;
                 if (node.matches(ATLAS_BLOCK)) pending.add(node);
                 node.querySelectorAll(ATLAS_BLOCK).forEach(block => pending.add(block));
             }
