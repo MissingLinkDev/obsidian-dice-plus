@@ -15,6 +15,7 @@ import { findRollChips, readInlineCode, type InlineRoll } from '../rollChips';
 import { wholeNotation } from '../notation';
 import { chipButton, rolledChipButton } from './readingView';
 import type { ChipActions } from './chipActions';
+import type { ChipOrigin } from './statBlocks';
 
 /** Syntax nodes whose text is never scanned */
 const SKIP_NODE = /codeblock|frontmatter|link|url|math|comment|html|hashtag|footref|formatting|hmd-internal|tag/;
@@ -29,6 +30,7 @@ class ChipWidget extends WidgetType {
         private readonly onRoll: () => void,
         private readonly actions: ChipActions,
         private readonly write: (replacement: string) => void,
+        private readonly sourcePath?: string,
     ) {
         super();
     }
@@ -41,7 +43,7 @@ class ChipWidget extends WidgetType {
     toDOM() {
         const button = this.roll.kind === 'rolled'
             ? rolledChipButton(this.roll.notation, this.roll.total, { reroll: this.onRoll, write: this.write })
-            : chipButton(this.roll.notation, this.actions, this.roll.notation, this.onRoll);
+            : chipButton(this.roll.notation, this.actions, this.roll.notation, this.onRoll, this.sourcePath);
         // Keep the editor from moving the cursor into the chip, which would show its source instead
         button.addEventListener('mousedown', event => event.preventDefault());
         return button;
@@ -92,10 +94,10 @@ function build(view: EditorView, actions: ChipActions): DecorationSet {
                         return true;
                     };
                     const onRoll = roll.kind === 'roll'
-                        ? () => actions.roll(roll.notation)
+                        ? () => actions.roll(roll.notation, { el: null, sourcePath })
                         : () => actions.rollIntoEditor(roll.notation, original, place, sourcePath);
                     const write = (replacement: string) => { place(replacement); };
-                    found.push({ from: start, to: end, decoration: Decoration.replace({ widget: new ChipWidget(roll, onRoll, actions, write) }) });
+                    found.push({ from: start, to: end, decoration: Decoration.replace({ widget: new ChipWidget(roll, onRoll, actions, write, sourcePath) }) });
                     return false;
                 }
                 if (SKIP_NODE.test(name)) {
@@ -155,6 +157,12 @@ function clickedNotation(event: MouseEvent, actions: ChipActions): string | null
     return atlas ? wholeNotation(atlas.dataset.formula ?? '') : null;
 }
 
+/** Where a click in the editor was: its element and the note, so a stat block note's chips roll in its name. */
+function clickOrigin(event: MouseEvent, view: EditorView): ChipOrigin {
+    const el = event.target && 'closest' in event.target ? event.target as Element : null;
+    return { el, sourcePath: view.state.field(editorInfoField, false)?.file?.path };
+}
+
 /**
  * The Live Preview extension, in two parts: the chips at lowest precedence, so
  * our mark wraps a mark Atlas VTT puts on the same notation instead of being
@@ -176,19 +184,19 @@ export function livePreviewChips(actions: ChipActions) {
         }
     }, { decorations: plugin => plugin.decorations });
     const clicks = EditorView.domEventHandlers({
-        mousedown(event) {
+        mousedown(event, view) {
             if (event.button !== 0) return false;
             const notation = clickedNotation(event, actions);
             if (!notation) return false;
             event.preventDefault();
-            actions.roll(notation);
+            actions.roll(notation, clickOrigin(event, view));
             return true;
         },
-        contextmenu(event) {
+        contextmenu(event, view) {
             const notation = clickedNotation(event, actions);
             if (!notation) return false;
             event.preventDefault();
-            actions.edit(notation);
+            actions.edit(notation, clickOrigin(event, view));
             return true;
         },
     });

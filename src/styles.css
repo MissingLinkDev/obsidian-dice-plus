@@ -352,6 +352,32 @@ body.theme-dark {
     width: 100%;
     font-family: var(--font-monospace);
 }
+/* "As Assassin ×": the next roll is made in a stat block's name */
+.dice-plus-roll-as {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-1);
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 2px 2px 2px var(--size-4-2);
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    color: var(--dice-plus-accent, var(--interactive-accent));
+    border: 1px solid var(--dice-plus-accent, var(--interactive-accent));
+    border-radius: var(--radius-s);
+}
+.dice-plus-roll-as.is-hidden {
+    display: none;
+}
+.dice-plus-roll-as-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-roll-as .dice-plus-roll-as-clear {
+    padding: 2px;
+    height: auto;
+}
 .dice-plus-controls .dice-plus-field.is-invalid {
     border-color: var(--text-error);
 }
@@ -423,6 +449,11 @@ body.theme-dark {
     align-items: baseline;
     gap: var(--size-4-2);
     min-width: 0;
+}
+/* A Roll As name's player, after it: "Assassin · Theo" */
+.dice-plus-result-player {
+    opacity: 0.65;
+    font-weight: var(--font-normal);
 }
 .dice-plus-result-heading {
     flex: 1 1 auto;

@@ -23,7 +23,8 @@ Dice+ is a dice roller for tabletop games: [dice-plus.missinglinkdev.com](https:
 - **Controls**: a sidebar with a tile for each die in your bag, advantage and disadvantage, a modifier, a notation field, and your recent rolls.
 - **Dice Bag**: your Dice+ dice, materials and roll stats. Sign in with Patreon to use your premium dice and keep your bag backed up.
 - **Rooms**: host a Room or join one with its Room Code to see each other's dice, including players on Owlbear Rodeo and the Dice+ website.
-- **Bare bonuses**: a lone `+5` rolls as your Base Roll plus 5 (`1d20+5` by default; change it in settings).
+- **Bare bonuses**: a lone `+5` rolls as your Base Roll plus 5 (`1d20+5` by default; change it in settings). Every bonus becomes a chip, even `+2 AC`, so none is missed; signs inside numbers (`2.0+1`, phone numbers) stay text.
+- **Stat blocks**: rolls from a creature's stat block are made in its name, so the table sees "Assassin · *you*" and the ability ("Shortsword · Attack"). This covers [Atlas VTT](https://github.com/ByteMirror/obsidian-atlas-vtt) and [Fantasy Statblocks](https://github.com/javalent/fantasy-statblocks) blocks, whose own dice then roll on Dice+ (Ctrl/Cmd-click still uses theirs; Atlas's hit points stay Atlas's), and every chip in a note with `statblock: true` in its properties, named by its `name` or else the note's. Right-click shows "As Assassin" in the controls; clear it to roll as yourself.
 
 Dice+ supports the full Dice+ notation: keep and drop, exploding, rerolls, dice pools, Fudge dice, table rolls and more. See the [notation guide](https://dice-plus.missinglinkdev.com/learn-more).
 

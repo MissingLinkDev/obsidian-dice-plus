@@ -2,8 +2,8 @@
 // die type the bag holds (click adds one, right-click takes one away), the
 // Adv/Dis strip for the last die added (or, for notation a Roll Chip filled
 // in, its advantage die or first die: focusDie), the Modifier stepper, the notation
-// field, and the Bag, Clear and Roll buttons, with the roll target while in a
-// Room. No hotbar: Roll Chips in notes do that job. The field is the truth;
+// field (with an "As Assassin" pill while a stat block's roll is in it), and
+// the Bag, Clear and Roll buttons, with the roll target while in a Room. No hotbar: Roll Chips in notes do that job. The field is the truth;
 // the buttons edit it through gridNotation. Plain DOM in Obsidian's own
 // styles. Mounted by panelView.ts. CONTEXT.md: Obsidian Plugin, Notation.
 import { Notice, setIcon, setTooltip } from 'obsidian';
@@ -30,13 +30,13 @@ const TARGETS: ReadonlyArray<{ value: RollTarget; label: string }> = [
 export interface ControlsHost {
     tray: ObsidianTray;
     openBag(): void;
-    /** The notation just sent to the tray, for "Roll last notation again" */
-    rolled(notation: string): void;
+    /** The notation just sent to the tray and the name it was made in, for "Roll last notation again" */
+    rolled(notation: string, rollAs?: string): void;
 }
 
 export interface Controls {
-    /** Put notation in the field (a Roll Chip's right-click) */
-    setNotation(text: string): void;
+    /** Put notation in the field (a Roll Chip's right-click), rolled in `rollAs`'s name until cleared */
+    setNotation(text: string, rollAs?: string): void;
     destroy(): void;
 }
 
@@ -53,6 +53,8 @@ export function mountControls(el: HTMLElement, host: ControlsHost): Controls {
     const root = el.createDiv({ cls: 'dice-plus-controls' });
     let text = '';
     let focused: GridDie | null = null;
+    // A stat block's creature the next roll is made as, until cleared or rolled
+    let rollAs: string | undefined;
     let target: RollTarget = 'everyone';
 
     const tiles = root.createDiv({ cls: 'dice-plus-tiles' });
@@ -67,6 +69,18 @@ export function mountControls(el: HTMLElement, host: ControlsHost): Controls {
     // What is being typed in the modifier box, or null while it shows the modifier
     let draft: string | null = null;
     let cancelled = false;
+
+    const asPill = root.createDiv({ cls: 'dice-plus-roll-as' });
+    const asName = asPill.createSpan({ cls: 'dice-plus-roll-as-name' });
+    const asClear = asPill.createEl('button', { cls: 'dice-plus-roll-as-clear clickable-icon', attr: { 'aria-label': 'Roll as yourself' } });
+    setIcon(asClear, 'x');
+    /** Show who the next roll is made as, or hide the pill */
+    const setRollAs = (name: string | undefined) => {
+        rollAs = name;
+        asName.setText(name ? `As ${name}` : '');
+        asPill.toggleClass('is-hidden', !name);
+    };
+    setRollAs(undefined);
 
     const field = root.createEl('input', { type: 'text', cls: 'dice-plus-field', attr: { placeholder: 'Dice notation, e.g. 2d20kh1+5', spellcheck: 'false' } });
 
@@ -148,9 +162,10 @@ export function mountControls(el: HTMLElement, host: ControlsHost): Controls {
     const send = () => {
         const sent = text.trim();
         if (!sent || roll.disabled) return;
-        host.rolled(sent);
-        tray.roll(sent, { target: tray.room().solo ? undefined : target }).catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
+        host.rolled(sent, rollAs);
+        tray.roll(sent, { target: tray.room().solo ? undefined : target, rollAs }).catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
         focused = null;
+        setRollAs(undefined);
         edit('');
     };
 
@@ -193,7 +208,8 @@ export function mountControls(el: HTMLElement, host: ControlsHost): Controls {
         }
     });
     bag.addEventListener('click', () => host.openBag());
-    clear.addEventListener('click', () => { focused = null; edit(''); });
+    clear.addEventListener('click', () => { focused = null; setRollAs(undefined); edit(''); });
+    asClear.addEventListener('click', () => setRollAs(undefined));
     targetSelect.addEventListener('change', () => { target = targetSelect.value as RollTarget; });
     roll.addEventListener('click', send);
     setTooltip(clear, 'Clear');
@@ -204,8 +220,9 @@ export function mountControls(el: HTMLElement, host: ControlsHost): Controls {
     render();
 
     return {
-        setNotation(next) {
+        setNotation(next, name) {
             focused = focusDie(next);
+            setRollAs(name);
             edit(next);
             field.focus();
         },

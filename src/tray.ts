@@ -29,7 +29,8 @@ export interface ObsidianTray {
     availability(): DiceAvailability | null;
     onAvailabilityChange(listener: (availability: DiceAvailability) => void): () => void;
     /** Roll notation as this player; resolves with the rollId once the tray took it */
-    roll(notation: string, options?: { target?: RollTarget; source?: string }): Promise<string>;
+    /** `rollAs`: the name the roll is made in (a stat block's creature) */
+    roll(notation: string, options?: { target?: RollTarget; source?: string; rollAs?: string }): Promise<string>;
     setSettings(settings: TraySettings): void;
     setTheme(theme: EmbedTheme): void;
     destroy(): void;
@@ -85,8 +86,8 @@ export function startObsidianTray(options: { host: HTMLElement; settings: TraySe
         },
         availability: () => tray.latest('dice-availability') ?? null,
         onAvailabilityChange: listener => tray.on('dice-availability', listener),
-        async roll(notation, { target, source } = {}) {
-            const { rollId } = await tray.roll({ diceNotation: notation, ...(target ? { rollTarget: target } : {}), source: source ?? 'dice-plus' });
+        async roll(notation, { target, source, rollAs } = {}) {
+            const { rollId } = await tray.roll({ diceNotation: notation, ...(target ? { rollTarget: target } : {}), ...(rollAs ? { rollAs } : {}), source: source ?? 'dice-plus' });
             return rollId;
         },
         setSettings(settings) {

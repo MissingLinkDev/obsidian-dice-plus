@@ -20,7 +20,7 @@ const RECENT = 10;
 export interface PanelHost {
     tray(): ObsidianTray | null;
     openBag(): void;
-    rolled(notation: string): void;
+    rolled(notation: string, rollAs?: string): void;
     resultActions(): ResultActions;
 }
 
@@ -36,7 +36,7 @@ export class DicePlusPanelView extends ItemView {
     private controls: Controls | null = null;
     private stops: Array<() => void> = [];
     /** Notation asked for before the controls were there */
-    private pending: string | null = null;
+    private pending: { notation: string; rollAs?: string } | null = null;
     /** The older roll opened into its full card */
     private opened: string | null = null;
 
@@ -57,10 +57,10 @@ export class DicePlusPanelView extends ItemView {
         this.teardown();
     }
 
-    /** Put notation in the controls' field. */
-    setNotation(notation: string) {
-        if (this.controls) this.controls.setNotation(notation);
-        else this.pending = notation;
+    /** Put notation in the controls' field, rolled in a stat block creature's name when given. */
+    setNotation(notation: string, rollAs?: string) {
+        if (this.controls) this.controls.setNotation(notation, rollAs);
+        else this.pending = { notation, rollAs };
     }
 
     private teardown() {
@@ -79,9 +79,9 @@ export class DicePlusPanelView extends ItemView {
             this.contentEl.createEl('p', { text: 'Dice+ is starting…', cls: 'dice-plus-muted' });
             return;
         }
-        this.controls = mountControls(this.contentEl, { tray, openBag: () => this.host.openBag(), rolled: notation => this.host.rolled(notation) });
+        this.controls = mountControls(this.contentEl, { tray, openBag: () => this.host.openBag(), rolled: (notation, rollAs) => this.host.rolled(notation, rollAs) });
         if (this.pending) {
-            this.controls.setNotation(this.pending);
+            this.controls.setNotation(this.pending.notation, this.pending.rollAs);
             this.pending = null;
         }
         const room = this.contentEl.createDiv({ cls: 'dice-plus-room-line dice-plus-muted' });

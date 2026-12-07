@@ -11,7 +11,17 @@ import { setIcon, setTooltip } from 'obsidian';
 import { presentation, type Critical, type HistoryEntry, type PresentedNode, type RollPresentation, type RollTarget } from '@dice-plus/sdk';
 
 /** A roll as both the result event and the history list carry it */
-export type ShownRoll = Pick<HistoryEntry, 'playerId' | 'playerName' | 'rollTarget' | 'timestamp' | 'result'>;
+export type ShownRoll = Pick<HistoryEntry, 'playerId' | 'playerName' | 'rollAs' | 'rollTarget' | 'timestamp' | 'result'>;
+
+/** Who rolled: the player, or a Roll As name with the player after it, dimmer ("Assassin · Theo"). */
+function rollerName(el: HTMLElement, roll: ShownRoll): void {
+    if (!roll.rollAs) {
+        el.appendText(roll.playerName);
+        return;
+    }
+    el.appendText(roll.rollAs);
+    el.createSpan({ cls: 'dice-plus-result-player', text: ` · ${roll.playerName}` });
+}
 
 export interface ResultActions {
     /** The roller's color, if the Room knows it */
@@ -180,11 +190,13 @@ export function renderResultCard(parent: HTMLElement, roll: ShownRoll, actions: 
     const shown = presentation.present(roll.result);
     const card = parent.createDiv({ cls: 'dice-plus-result' });
     edge(card, roll, actions);
-    const heading = `${roll.playerName} ${actions.inRoom() ? `Rolled To: ${TARGET_NAMES[roll.rollTarget] ?? 'Everyone'}` : 'Rolled'}`;
+    const heading = actions.inRoom() ? `Rolled To: ${TARGET_NAMES[roll.rollTarget] ?? 'Everyone'}` : 'Rolled';
     const time = new Date(roll.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const head = (el: HTMLElement) => {
         const row = el.createDiv({ cls: 'dice-plus-result-head' });
-        row.createSpan({ cls: 'dice-plus-result-heading', text: heading });
+        const title = row.createSpan({ cls: 'dice-plus-result-heading' });
+        rollerName(title, roll);
+        title.appendText(` ${heading}`);
         row.createSpan({ cls: 'dice-plus-result-time', text: time });
     };
 
@@ -244,7 +256,7 @@ export function renderResultToast(parent: HTMLElement, roll: ShownRoll, actions:
     const toast = parent.createDiv({ cls: 'dice-plus-result-toast' });
     edge(toast, roll, actions);
     const left = toast.createDiv({ cls: 'dice-plus-result-toast-left' });
-    left.createDiv({ cls: 'dice-plus-result-toast-name', text: roll.playerName });
+    rollerName(left.createDiv({ cls: 'dice-plus-result-toast-name' }), roll);
     left.createDiv({ cls: 'dice-plus-result-toast-notation', text: roll.result.diceNotation });
     const right = toast.createDiv({ cls: 'dice-plus-result-toast-right' });
     const total = right.createDiv({ cls: 'dice-plus-result-toast-total' });

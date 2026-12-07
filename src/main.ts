@@ -2,9 +2,10 @@
 // Embed drawn over the workspace, with the dice grid in a right-sidebar view,
 // the Bag Embed in a modal, Roll Chips in notes (Reading view and Live
 // Preview), `dice-mod:` write-back, Rooms from the settings tab, commands and a
-// public API. Dice+ itself (the Tray, the Bag, the dice) comes through the
-// SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
-// CONTEXT.md: Obsidian Plugin, Roll Chip, Tray Embed, Bag Embed.
+// public API. Rolls from a stat block are made in its creature's name
+// (statBlocks.ts). Dice+ itself (the Tray, the Bag, the dice) comes through
+// the SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
+// CONTEXT.md: Obsidian Plugin, Roll Chip, Roll As, Tray Embed, Bag Embed.
 import { MarkdownView, Notice, Plugin, TFile, addIcon, type Editor } from 'obsidian';
 import type { DiceRollResult, RollTarget } from '@dice-plus/sdk';
 import type { EditorView } from '@codemirror/view';
@@ -18,6 +19,8 @@ import { BEFORE_ATLAS_SORT_ORDER, processFence, processReadingView, READING_SORT
 import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
 import { applyAccentVariables, clearAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
 import type { ChipActions } from './chips/chipActions';
+import { statBlockRoll, watchStatBlocks, type ChipOrigin } from './chips/statBlocks';
+import { withLabel } from './notation';
 import { replaceModChip, rolledCode, type ModChipTarget } from './diceMod';
 import { createApi, type DicePlusApi } from './api';
 import { APP_ICON, APP_ICON_SVG } from './diceIcons';
@@ -32,6 +35,9 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     api!: DicePlusApi;
     private popup: ResultPopup | null = null;
     private lastNotation: string | null = null;
+    /** The name the last roll was made in, for "Roll last notation again" */
+    private lastRollAs: string | undefined;
+    private readonly watchedDocs = new Set<Document>();
     private lastResult: DiceRollResult | null = null;
 
     async onload() {
@@ -40,7 +46,7 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.registerView(PANEL_VIEW, leaf => new DicePlusPanelView(leaf, {
             tray: () => this.tray,
             openBag: () => this.bag?.open(),
-            rolled: notation => { this.lastNotation = notation; },
+            rolled: (notation, rollAs) => { this.lastNotation = notation; this.lastRollAs = rollAs; },
             resultActions: () => this.resultActions(),
         }));
         addIcon(APP_ICON, APP_ICON_SVG);
@@ -65,8 +71,11 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.registerEditorExtension(livePreviewChips(actions));
 
         this.registerEvent(this.app.workspace.on('css-change', () => this.applyTheme()));
-        // A popout window gets the accent too, for the chips in its notes
-        this.registerEvent(this.app.workspace.on('window-open', win => applyAccentVariables(win.doc, this.data.accent)));
+        // A popout window gets the accent too, for the chips in its notes, and its stat blocks roll on Dice+
+        this.registerEvent(this.app.workspace.on('window-open', win => {
+            applyAccentVariables(win.doc, this.data.accent);
+            this.watchStatBlocks(win.doc);
+        }));
 
         this.api = createApi({
             roll: (notation, options) => this.rollAndWait(notation, options),
@@ -92,7 +101,10 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         // Inside .app-container: Obsidian makes every body child after it a no-drag region, which stopped the window dragging
         const host = main.body.querySelector<HTMLElement>('.app-container') ?? main.body;
         const theme = obsidianEmbedTheme(main, this.data.accent);
-        for (const doc of this.windowDocuments()) applyAccentVariables(doc, this.data.accent);
+        for (const doc of this.windowDocuments()) {
+            applyAccentVariables(doc, this.data.accent);
+            this.watchStatBlocks(doc);
+        }
         this.tray = startObsidianTray({ host, settings: traySettings(this.data.dice), identity: this.data.profile ?? DEFAULT_PROFILE, theme });
         this.bag = startObsidianBag(main.body, theme);
         this.popup = startResultPopup(host, () => void this.openPanel(), () => this.resultActions());
@@ -126,7 +138,7 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
             name: 'Roll last notation again',
             checkCallback: checking => {
                 if (!this.lastNotation) return false;
-                if (!checking) this.rollChip(this.lastNotation);
+                if (!checking) this.rollChip(this.lastNotation, this.lastRollAs);
                 return true;
             },
         });
@@ -162,8 +174,14 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
 
     private chipActions(): ChipActions {
         return {
-            roll: notation => this.rollChip(notation),
-            edit: notation => void this.openPanel(notation),
+            roll: (notation, origin) => {
+                const chip = this.chipRoll(notation, origin);
+                this.rollChip(chip.notation, chip.rollAs);
+            },
+            edit: (notation, origin) => {
+                const chip = this.chipRoll(notation, origin);
+                void this.openPanel(chip.notation, chip.rollAs);
+            },
             rollIntoNote: (notation, target, sourcePath) => void this.rollIntoNote(notation, target, sourcePath),
             replaceInNote: (target, replacement, sourcePath) => void this.writeModChip(target, replacement, sourcePath).then(written => {
                 if (!written) new Notice('The chip moved, so nothing was written.');
@@ -174,10 +192,37 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         };
     }
 
-    private rollChip(notation: string) {
+    /** A chip's roll as its origin makes it: in a stat block's name, labelled with its ability unless it has a label. */
+    private chipRoll(notation: string, origin?: ChipOrigin): { notation: string; rollAs?: string } {
+        const { rollAs, label } = statBlockRoll(this.app, origin);
+        const labelled = label && !/#\s*\D/.test(notation) ? withLabel(notation, label) : notation;
+        return { notation: labelled, ...(rollAs ? { rollAs } : {}) };
+    }
+
+    private rollChip(notation: string, rollAs?: string) {
         if (!this.tray) return void new Notice('Dice+ is still starting.');
         this.lastNotation = notation;
-        this.tray.roll(notation).catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
+        this.lastRollAs = rollAs;
+        this.tray.roll(notation, { rollAs }).catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
+    }
+
+    /** Stat blocks in one window roll on Dice+, once per window, stopped when the plugin unloads. */
+    private watchStatBlocks(doc: Document) {
+        if (this.watchedDocs.has(doc)) return;
+        this.watchedDocs.add(doc);
+        const stop = watchStatBlocks(doc, this.chipActions(), el => this.sourcePathOf(el));
+        this.register(() => { stop(); this.watchedDocs.delete(doc); });
+    }
+
+    /** The note an element is drawn from: an embedded note's own, else the open note's. */
+    private sourcePathOf(el: Element): string | undefined {
+        let host: string | undefined;
+        this.app.workspace.iterateAllLeaves(leaf => {
+            if (!host && leaf.view instanceof MarkdownView && leaf.view.containerEl.contains(el)) host = leaf.view.file?.path;
+        });
+        const embed = el.closest('.internal-embed[src]')?.getAttribute('src');
+        if (embed) return this.app.metadataCache.getFirstLinkpathDest(embed.split('#')[0], host ?? '')?.path ?? host;
+        return host;
     }
 
     /** Roll and resolve with this roll's result once its dice settle. */
@@ -276,13 +321,13 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         return done;
     }
 
-    async openPanel(notation?: string) {
+    async openPanel(notation?: string, rollAs?: string) {
         const existing = this.app.workspace.getLeavesOfType(PANEL_VIEW)[0];
         const leaf = existing ?? this.app.workspace.getRightLeaf(false);
         if (!leaf) return;
         if (!existing) await leaf.setViewState({ type: PANEL_VIEW, active: true });
         await this.app.workspace.revealLeaf(leaf);
-        if (notation && leaf.view instanceof DicePlusPanelView) leaf.view.setNotation(notation);
+        if (notation && leaf.view instanceof DicePlusPanelView) leaf.view.setNotation(notation, rollAs);
     }
 
     /** What result cards can do: the roller's color from the Room, Reroll for this player's rolls, and Replay. */
@@ -294,7 +339,9 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
                 const tray = this.tray;
                 if (!tray) return;
                 this.lastNotation = roll.result.diceNotation;
-                tray.roll(roll.result.diceNotation, { target: tray.room().solo ? undefined : roll.rollTarget })
+                this.lastRollAs = roll.rollAs;
+                // A reroll is made in the same name
+                tray.roll(roll.result.diceNotation, { target: tray.room().solo ? undefined : roll.rollTarget, rollAs: roll.rollAs })
                     .catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
             },
             colorOf: playerId => {

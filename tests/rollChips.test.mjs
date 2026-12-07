@@ -49,3 +49,19 @@ test("other code, the old `dp:`, and `dice:` that isn't a roll, stay code", () =
     assert.equal(readInlineCode('dice: hello world'), null);
     assert.equal(readInlineCode('dice-mod: 4d6kh3 = '), null);
 });
+
+test('a chip is better than a miss: bonuses whatever follows them, and a bare die', () => {
+    const notations = text => findRollChips(text, '1d20').map(chip => chip.notation);
+    assert.deepEqual(notations('A +2 longsword'), ['1d20+2']);
+    assert.deepEqual(notations('AC +1 from the shield'), ['1d20+1']);
+    assert.deepEqual(notations('roll a d20'), ['d20']);
+    assert.deepEqual(notations('Speed +10 ft.'), ['1d20+10']);
+});
+
+test('signs inside numbers and words stay text', () => {
+    const notations = text => findRollChips(text, '1d20').map(chip => chip.notation);
+    assert.deepEqual(notations('Version 2.0+1'), []);
+    assert.deepEqual(notations('Call +1 (555) 010-2000'), []);
+    assert.deepEqual(notations('It\'s 75% likely.'), []);
+    assert.deepEqual(notations('B-12 and v2+1'), []);
+});
