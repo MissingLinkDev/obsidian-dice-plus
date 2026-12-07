@@ -4,8 +4,8 @@
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/compatible-with-atlas-vtt-dark.svg">
-    <img src="assets/compatible-with-atlas-vtt-light.svg" alt="Compatible with Atlas VTT" width="188" height="28">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MissingLinkDev/obsidian-dice-plus/HEAD/assets/compatible-with-atlas-vtt-dark.svg">
+    <img src="https://raw.githubusercontent.com/MissingLinkDev/obsidian-dice-plus/HEAD/assets/compatible-with-atlas-vtt-light.svg" alt="Compatible with Atlas VTT" width="188" height="28">
   </picture>
 </p>
 
