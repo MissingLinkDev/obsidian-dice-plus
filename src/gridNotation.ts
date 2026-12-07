@@ -144,6 +144,20 @@ export function readGrid(text: string): GridReading {
 }
 
 /**
+ * The die the Adv/Dis strip shows for notation put in the field whole (a Roll
+ * Chip's right-click): the first die with advantage or disadvantage, else the
+ * first die the buttons know that the text adds. Null when it adds none.
+ */
+export function focusDie(text: string): GridDie | null {
+    const reading = readGrid(text);
+    const added = readTerms(splitLabel(text).roll)
+        .filter((term): term is DieTerm => term.kind === 'die' && term.sign === 1)
+        .map(term => `d${term.sides}` as GridDie)
+        .filter(die => GRID_DICE.includes(die) && (reading.counts[die] ?? 0) > 0);
+    return added.find(die => (reading.advantage[die] ?? 0) !== 0) ?? added[0] ?? null;
+}
+
+/**
  * One more (`delta` 1) or one fewer (−1) of a die: changes the count of the
  * die's last term, or adds a term before the modifier. A term that drops to
  * one die loses its advantage; one that drops to none goes.

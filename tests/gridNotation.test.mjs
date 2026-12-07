@@ -3,7 +3,7 @@
 // field is the truth, so anything typed survives the buttons' edits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bumpDie, readGrid, setModifier, shiftAdvantage } from '../src/gridNotation.ts';
+import { bumpDie, focusDie, readGrid, setModifier, shiftAdvantage } from '../src/gridNotation.ts';
 
 test('die buttons build a roll, before the modifier', () => {
     let text = '';
@@ -46,4 +46,14 @@ test('what the buttons do not know stays as typed, label included', () => {
 
 test('a repeat count is not a label', () => {
     assert.equal(bumpDie('3#1d20', 'd4', 1), '3#1d20 + 1d4');
+});
+
+test('a filled-in roll focuses its advantage die, else its first die', () => {
+    assert.equal(focusDie('2d20kh1+5'), 'd20');
+    assert.equal(focusDie('1d8 + 2d20kl1 + 3'), 'd20');
+    assert.equal(focusDie('1d8+1d6+2'), 'd8');
+    assert.equal(focusDie('4d6! + 1d4 # Fire'), 'd4');
+    assert.equal(focusDie('-1d4 + 1d6'), 'd6');
+    assert.equal(focusDie('5'), null);
+    assert.equal(focusDie(''), null);
 });

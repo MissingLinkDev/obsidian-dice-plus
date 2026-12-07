@@ -1,13 +1,14 @@
 // The Obsidian Plugin's controls, laid out as the Dice+ grid: a die tile per
 // die type the bag holds (click adds one, right-click takes one away), the
-// Adv/Dis strip for the last die added, the Modifier stepper, the notation
+// Adv/Dis strip for the last die added (or, for notation a Roll Chip filled
+// in, its advantage die or first die: focusDie), the Modifier stepper, the notation
 // field, and the Bag, Clear and Roll buttons, with the roll target while in a
 // Room. No hotbar: Roll Chips in notes do that job. The field is the truth;
 // the buttons edit it through gridNotation. Plain DOM in Obsidian's own
 // styles. Mounted by panelView.ts. CONTEXT.md: Obsidian Plugin, Notation.
 import { Notice, setIcon, setTooltip } from 'obsidian';
 import { notation, type DiceAvailability, type RollTarget, type RoomState } from '@dice-plus/sdk';
-import { GRID_DICE, bumpDie, readGrid, setModifier, shiftAdvantage, type GridDie } from './gridNotation';
+import { GRID_DICE, bumpDie, focusDie, readGrid, setModifier, shiftAdvantage, type GridDie } from './gridNotation';
 import { setDiceIcon } from './diceIcons';
 import type { ObsidianTray } from './tray';
 
@@ -204,7 +205,7 @@ export function mountControls(el: HTMLElement, host: ControlsHost): Controls {
 
     return {
         setNotation(next) {
-            focused = null;
+            focused = focusDie(next);
             edit(next);
             field.focus();
         },
