@@ -1,8 +1,10 @@
 // The Obsidian Plugin's control panel: a right-sidebar view holding the
 // controls (controls.ts), a line saying which Room the player is in, and the
-// last ten rolls under them: the newest as the full card, older ones as
-// compact cards that open into it, as Dice+'s roll history does. The full history and stats stay in the Dice Bag. A Roll
-// Chip's right-click puts its notation in the controls (setNotation).
+// recent rolls under them (as many as the setting says, from the plugin's own
+// list, recentRolls.ts): the newest as the full card, older ones as compact
+// cards that open into it, as Dice+'s roll history does. The full history and
+// stats stay in the Dice Bag. A Roll Chip's right-click puts its notation in
+// the controls (setNotation).
 // Registered by main.ts. CONTEXT.md: Obsidian Plugin, Roll Presentation.
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import type { HistoryEntry, RoomState } from '@dice-plus/sdk';
@@ -10,11 +12,9 @@ import type { ObsidianTray } from './tray';
 import { mountControls, type Controls } from './controls';
 import { APP_ICON } from './diceIcons';
 import { renderResultCard, renderResultRow, type ResultActions } from './resultView';
+import type { RecentRolls } from './recentRolls';
 
 export const PANEL_VIEW = 'dice-plus-panel';
-
-/** Recent rolls the panel lists */
-const RECENT = 10;
 
 /** What the panel needs from the plugin. */
 export interface PanelHost {
@@ -22,6 +22,10 @@ export interface PanelHost {
     openBag(): void;
     rolled(notation: string, rollAs?: string): void;
     resultActions(): ResultActions;
+    /** The plugin's recent rolls */
+    recent(): RecentRolls;
+    /** How many of them to show; 0 hides the list */
+    recentLimit(): number;
 }
 
 function roomLine(room: RoomState): string {
@@ -88,20 +92,24 @@ export class DicePlusPanelView extends ItemView {
         const showRoom = (state: RoomState) => room.setText(roomLine(state));
         const recent = this.contentEl.createDiv({ cls: 'dice-plus-recent' });
         const showRecent = (history: HistoryEntry[]) => this.renderRecent(recent, history);
-        this.stops.push(tray.onRoomChange(showRoom), tray.onHistoryChange(showRecent));
+        const rolls = this.host.recent();
+        this.stops.push(tray.onRoomChange(showRoom), rolls.onChange(showRecent));
         showRoom(tray.room());
-        showRecent(tray.history());
+        showRecent(rolls.all());
     }
 
     private renderRecent(el: HTMLElement, history: HistoryEntry[]) {
         el.empty();
+        const limit = this.host.recentLimit();
+        el.toggle(limit > 0);
+        if (limit === 0) return;
         if (history.length === 0) {
             el.createSpan({ cls: 'dice-plus-muted', text: 'Your rolls show here.' });
             return;
         }
         el.createDiv({ cls: 'dice-plus-heading', text: 'Recent rolls' });
         const actions = this.host.resultActions();
-        const [latest, ...older] = history.slice(0, RECENT);
+        const [latest, ...older] = history.slice(0, limit);
         renderResultCard(el, latest, actions);
         for (const roll of older) {
             if (this.opened === roll.id) {

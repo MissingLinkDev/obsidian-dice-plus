@@ -8,6 +8,7 @@
 // in Obsidian's own styles. Called by the popup (resultCard.ts) and the
 // panel's recent rolls (panelView.ts). CONTEXT.md: Roll Presentation.
 import { setIcon, setTooltip } from 'obsidian';
+import { rollTotal, totalText } from './resultText';
 import { presentation, type Critical, type HistoryEntry, type PresentedNode, type RollPresentation, type RollTarget } from '@dice-plus/sdk';
 
 /** A roll as both the result event and the history list carry it */
@@ -144,18 +145,6 @@ function renderTally(parent: HTMLElement, tally: Record<string, number>): void {
         parent.appendText(label);
         if (count > 1) parent.createSpan({ cls: 'dice-plus-tally-count', text: ` ×${count}` });
     });
-}
-
-/** The total as one line of text: Text Faces only, the number and its Tally, or the number */
-function totalText(result: { total: number; tally?: Record<string, number>; numberless: boolean }): string {
-    const tally = result.tally ? Object.entries(result.tally).map(([label, count]) => (count > 1 ? `${count}× ${label}` : label)).join(', ') : '';
-    if (result.numberless && tally) return tally;
-    return tally ? `${result.total} + ${tally}` : String(result.total);
-}
-
-/** A roll's total for the compact card: each row's for a multi-roll, which would misread as one sum */
-function rollTotal(shown: RollPresentation): string {
-    return shown.body.kind === 'rows' ? shown.body.rows.map(totalText).join(' | ') : totalText(shown);
 }
 
 /** "Label 1d20+5": the label bold, the notation fainter */

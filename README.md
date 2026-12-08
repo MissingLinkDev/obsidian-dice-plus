@@ -18,8 +18,8 @@ Dice+ is a dice roller for tabletop games: [dice-plus.missinglinkdev.com](https:
 ## Features
 
 - **Roll Chips**: notation in your notes (`2d6+3`, `1d20+5`, `Stealth +7`) turns into a chip. Click it to roll, right-click to open it in the controls first. Works in Reading view and Live Preview, and skips code, links and frontmatter.
-- **Inline code**: `` `dice: 1d20+2` `` is always a chip, even with notation finding turned off.
-- **Rolls that stay in the note**: `` `dice-mod: 4d6kh3` `` rolls once and keeps the result in the note as `` `dice-mod: 4d6kh3 = 14` ``, shown as the total. Click it to reroll, reset it to the unrolled chip, or keep the number as plain text.
+- **Inline code**: `` `dice: 1d20+2` `` is always a chip, even with notation finding turned off. Give it its own text in brackets: `` `dice: [Attack] 1d20+8` `` shows a chip that says "Attack" and rolls 1d20+8. The text is only the button's; add `# Longsword` to the notation for a label on the result.
+- **Rolls that stay in the note**: `` `dice-mod: 4d6kh3` `` rolls once and keeps the result in the note as `` `dice-mod: 4d6kh3 = 14` ``, shown as the total. Click it to reroll, reset it to the unrolled chip, or keep the number as plain text. Its own text works here too: `` `dice-mod: [Strength] 4d6kh3` ``.
 - **Roll lists**: a `dice-plus` code block turns each line into a chip, with an optional label:
 
   ````
@@ -29,11 +29,27 @@ Dice+ is a dice roller for tabletop games: [dice-plus.missinglinkdev.com](https:
   ```
   ````
 
-- **Controls**: a sidebar with a tile for each die in your bag, advantage and disadvantage, a modifier, a notation field, and your recent rolls.
+- **Controls**: a sidebar with a tile for each die in your bag, advantage and disadvantage, a modifier, a notation field, and your recent rolls (how many is a setting, up to 100; the Dice Bag keeps its own history).
+- **Roll log**: turn on *Log rolls to a note* in settings to add every roll, yours or everyone's in a Room, to the end of a note. The note's path can hold a date, like the default `Dice+/Roll log {{date:YYYY-MM-DD}}.md`, for a new note each day. Each roll is one line (time, who, label, notation, dice and total), shown as a small card.
 - **Dice Bag**: your Dice+ dice, materials and roll stats. Sign in with Patreon to use your premium dice and keep your bag backed up.
 - **Rooms**: host a Room or join one with its Room Code to see each other's dice, including players on Owlbear Rodeo and the Dice+ website.
 - **Bare bonuses**: a lone `+5` rolls as your Base Roll plus 5 (`1d20+5` by default; change it in settings). Every bonus becomes a chip, even `+2 AC`, so none is missed; signs inside numbers (`2.0+1`, phone numbers) stay text.
 - **Stat blocks**: rolls from a creature's stat block are made in its name, so the table sees "Assassin · *you*" and the ability ("Shortsword · Attack"). This covers [Atlas VTT](https://github.com/ByteMirror/obsidian-atlas-vtt) and [Fantasy Statblocks](https://github.com/javalent/fantasy-statblocks) blocks, whose own dice then roll on Dice+ (Ctrl/Cmd-click still uses theirs; Atlas's hit points stay Atlas's), and every chip in a note with `statblock: true` in its properties, named by its `name` or else the note's. Right-click shows "As Assassin" in the controls; clear it to roll as yourself.
+
+### Keeping text from becoming a chip
+
+Only notation Dice+ finds on its own is skipped; `dice:`, `dice-mod:` and `dice-plus` blocks always roll. With [Atlas VTT](https://github.com/ByteMirror/obsidian-atlas-vtt) on, its own dice links still show in escaped text and roll on Atlas, not Dice+.
+
+- **One roll**: put a backslash before it: `Stealth \+5`, `\2d6`. Before `+` or `-` the backslash is Markdown's own escape and doesn't show; before a number it does, so wrap those in backticks instead (`` `2d6` ``) if you'd rather not see it. In Reading view, a roll written both with and without a backslash in the same paragraph stays a chip in both places.
+- **A section**: put these comments on their own lines around it. Obsidian hides comments, so nothing shows; leave out the closing one to turn chips off to the end of the note.
+
+  ```
+  %% dice-plus: off %%
+  Call 555-0100 +1 ext. 4
+  %% dice-plus: on %%
+  ```
+
+- **A whole note**: add the property `dice-plus: false`. The roll log's notes get it automatically.
 
 Dice+ supports the full Dice+ notation: keep and drop, exploding, rerolls, dice pools, Fudge dice, table rolls and more. See the [notation guide](https://dice-plus.missinglinkdev.com/learn-more).
 
@@ -64,6 +80,7 @@ Dice+ draws its dice tray and Dice Bag from `dice-plus.missinglinkdev.com`, so i
 - Rooms connect to the Dice+ relay at `relay.dice-plus.missinglinkdev.com` while you are in one. Your name, color and rolls are shared with the players in that Room.
 - A Patreon account is optional. Signing in opens Patreon in your browser. Signed in, your bag is backed up to Dice+, and for patrons your roll history and stats too.
 - Nothing in your notes is sent anywhere. Only the notation you roll leaves the plugin.
+- The roll log, when you turn it on, writes only to the note you choose in your vault. The panel's recent rolls are saved in the plugin's folder.
 - The clipboard is used only when you click a copy button for a Room Code or passcode in settings, to put it there. Dice+ never reads the clipboard.
 
 

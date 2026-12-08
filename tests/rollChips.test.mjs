@@ -65,3 +65,20 @@ test('signs inside numbers and words stay text', () => {
     assert.deepEqual(notations('It\'s 75% likely.'), []);
     assert.deepEqual(notations('B-12 and v2+1'), []);
 });
+
+test('a chip can say its own text in brackets; the notation is still what rolls', () => {
+    assert.deepEqual(readInlineCode('dice: [Attack] 1d20+8'), { kind: 'roll', notation: '1d20+8', text: 'Attack' });
+    assert.deepEqual(readInlineCode('dice:[Longsword hit]2d6+3'), { kind: 'roll', notation: '2d6+3', text: 'Longsword hit' });
+    assert.deepEqual(readInlineCode('dice-mod: [Stats] 4d6kh3'), { kind: 'mod', notation: '4d6kh3', text: 'Stats' });
+    assert.deepEqual(readInlineCode('dice-mod: [Stats] 4d6kh3 = 14'), { kind: 'rolled', notation: '4d6kh3', total: '14', text: 'Stats' });
+});
+
+test('empty brackets mean no text of its own; brackets with no roll stay code', () => {
+    assert.deepEqual(readInlineCode('dice: [] 1d6'), { kind: 'roll', notation: '1d6' });
+    assert.equal(readInlineCode('dice: [Attack]'), null);
+    assert.equal(readInlineCode('dice: [Attack] hello'), null);
+});
+
+test('the text is only the button\'s: a label in the notation stays the roll\'s own', () => {
+    assert.deepEqual(readInlineCode('dice: [Hit] 1d20+8 # Longsword'), { kind: 'roll', notation: '1d20+8 # Longsword', text: 'Hit' });
+});

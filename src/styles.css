@@ -877,3 +877,42 @@ body.theme-dark {
     justify-content: flex-start;
     gap: var(--size-4-2);
 }
+
+/* The Roll Log note (rollLog.ts, `cssclasses: dice-plus-log`): each roll's
+   list line as a small result card, the total in bold accent, the notation faint.
+   Live Preview lines get padding and a background only, never margins, so the
+   editor still measures them right. */
+.markdown-rendered.dice-plus-log ul > li {
+    list-style: none;
+    margin: 0 0 6px;
+    padding: 8px 12px 8px 18px;
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: inset 4px 0 0 var(--dice-plus-accent, var(--interactive-accent));
+}
+.markdown-rendered.dice-plus-log ul {
+    padding-inline-start: 0;
+}
+.markdown-rendered.dice-plus-log ul > li::marker,
+.markdown-rendered.dice-plus-log ul > li > .list-bullet,
+.markdown-rendered.dice-plus-log ul > li > .list-collapse-indicator {
+    display: none;
+}
+.markdown-source-view.mod-cm6.dice-plus-log .cm-line.HyperMD-list-line {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    background: var(--background-secondary);
+    border-bottom: 2px solid var(--background-primary);
+    box-shadow: inset 4px 0 0 var(--dice-plus-accent, var(--interactive-accent));
+}
+.dice-plus-log li strong,
+.dice-plus-log .HyperMD-list-line .cm-strong {
+    color: var(--dice-plus-accent, var(--text-accent));
+    font-size: 1.15em;
+}
+.dice-plus-log li code,
+.dice-plus-log .HyperMD-list-line .cm-inline-code {
+    background: none;
+    color: var(--text-muted);
+}

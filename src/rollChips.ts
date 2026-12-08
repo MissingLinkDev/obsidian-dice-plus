@@ -30,20 +30,27 @@ export function findRollChips(text: string, baseRoll: string): RollChipSpan[] {
 /**
  * What our inline code asks for: roll it (`dice:`), roll it and write the
  * result into the note (`dice-mod:`), or a `dice-mod:` already rolled, which
- * keeps its notation beside the total for reroll and reset.
+ * keeps its notation beside the total for reroll and reset. `text` is what the
+ * chip says instead of its notation (`dice: [Attack] 1d20+8`): only the
+ * button's, never the roll's label.
  */
 export type InlineRoll =
-    | { kind: 'roll' | 'mod'; notation: string }
-    | { kind: 'rolled'; notation: string; total: string };
+    | { kind: 'roll' | 'mod'; notation: string; text?: string }
+    | { kind: 'rolled'; notation: string; total: string; text?: string };
 
-/** Our inline code (`dice: 2d20kh1+5`, `dice-mod: 4d6kh3`, `dice-mod: 4d6kh3 = 14`) as a Roll Chip; null for any other code or notation that doesn't parse. */
+/**
+ * Our inline code (`dice: 2d20kh1+5`, `dice: [Attack] 1d20+8`, `dice-mod:
+ * 4d6kh3`, `dice-mod: 4d6kh3 = 14`) as a Roll Chip; null for any other code or
+ * notation that doesn't parse. Empty brackets mean no text of its own.
+ */
 export function readInlineCode(code: string): InlineRoll | null {
-    const match = /^dice(-mod)?:\s*(.+)$/.exec(code.trim());
+    const match = /^dice(-mod)?:\s*(?:\[([^\]]*)\]\s*)?(.+)$/.exec(code.trim());
     if (!match) return null;
+    const text = match[2]?.trim() ? { text: match[2].trim() } : {};
     // The last " = " starts the total; notation's own ">=" and "=" stay notation
-    const rolled = match[1] ? /^(.+)\s=\s(\S.{0,40})$/.exec(match[2]) : null;
+    const rolled = match[1] ? /^(.+)\s=\s(\S.{0,40})$/.exec(match[3]) : null;
     const rolledNotation = rolled ? wholeNotation(rolled[1]) : null;
-    if (rolled && rolledNotation) return { kind: 'rolled', notation: rolledNotation, total: rolled[2].trim() };
-    const notation = wholeNotation(match[2]);
-    return notation ? { kind: match[1] ? 'mod' : 'roll', notation } : null;
+    if (rolled && rolledNotation) return { kind: 'rolled', notation: rolledNotation, total: rolled[2].trim(), ...text };
+    const notation = wholeNotation(match[3]);
+    return notation ? { kind: match[1] ? 'mod' : 'roll', notation, ...text } : null;
 }

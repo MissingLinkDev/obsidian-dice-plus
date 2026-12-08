@@ -3,7 +3,7 @@
 // and writes nothing when it can't be sure which span is its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replaceModChip, rolledCode } from '../src/diceMod.ts';
+import { replaceModChip, rolledCode, unrolledCode } from '../src/diceMod.ts';
 
 const STATS = 'Str `dice-mod: 4d6kh3`\nDex `dice-mod: 4d6kh3`\n';
 
@@ -40,4 +40,10 @@ test('a roll is written as the code with its total, so it can be rolled again', 
         replaceModChip('Str `dice-mod: 4d6kh3 = 9`\n', { code: 'dice-mod: 4d6kh3 = 9', line: 0, nth: 0 }, rolledCode('4d6kh3', 15)),
         'Str `dice-mod: 4d6kh3 = 15`\n',
     );
+});
+
+test("a chip's own text stays through rolling and reset", () => {
+    assert.equal(rolledCode('4d6kh3', 14, 'Stats'), '`dice-mod: [Stats] 4d6kh3 = 14`');
+    assert.equal(unrolledCode('4d6kh3', 'Stats'), '`dice-mod: [Stats] 4d6kh3`');
+    assert.equal(rolledCode('4d6kh3', 14), '`dice-mod: 4d6kh3 = 14`');
 });

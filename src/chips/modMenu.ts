@@ -12,11 +12,11 @@ export interface ModMenuChoices {
     write(replacement: string): void;
 }
 
-/** The menu under the pointer, for a chip holding `notation` rolled to `total`. */
-export function showModMenu(event: MouseEvent, notation: string, total: string, choices: ModMenuChoices): void {
+/** The menu under the pointer, for a chip holding `notation` rolled to `total`; Reset keeps the chip's own text. */
+export function showModMenu(event: MouseEvent, notation: string, total: string, choices: ModMenuChoices, text?: string): void {
     const menu = new Menu();
     menu.addItem(item => item.setTitle(`Reroll ${notation}`).setIcon('rotate-ccw').onClick(() => choices.reroll()));
-    menu.addItem(item => item.setTitle('Reset').setIcon('undo-2').onClick(() => choices.write(unrolledCode(notation))));
+    menu.addItem(item => item.setTitle('Reset').setIcon('undo-2').onClick(() => choices.write(unrolledCode(notation, text))));
     menu.addItem(item => item.setTitle(`Keep ${total} as text`).setIcon('type').onClick(() => choices.write(total)));
     menu.showAtMouseEvent(event);
 }

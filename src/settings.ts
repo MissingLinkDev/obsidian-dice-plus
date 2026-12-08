@@ -1,14 +1,17 @@
 // The Obsidian Plugin's settings: what it keeps in the vault's data.json (how
 // the dice roll and look, the accent, the player's name and color, Roll Chip
-// scanning and the Base Roll), and the settings tab, the plugin's only
-// settings UI (ADR 0018): Room, Player, Roll Chips, Dice and Appearance,
-// declared so Obsidian's settings search finds them. Changes apply at once;
-// the Room card (roomCard.ts) follows the Room on its own. Called by main.ts.
+// scanning and the Base Roll, how many recent rolls the panel shows and the
+// Roll Log), and the settings tab, the plugin's only settings UI (ADR 0018):
+// Room, Player, Roll Chips, Dice, Logs and Appearance, declared so Obsidian's
+// settings search finds them. Changes apply at once; the Room card
+// (roomCard.ts) follows the Room on its own. Called by main.ts.
 // CONTEXT.md: Room, Base Roll, Obsidian Theme.
 import { Notice, PluginSettingTab, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
 import type { SettleTime, TraySettings } from '@dice-plus/sdk';
 import { BASE_ROLL_PRESETS, DEFAULT_BASE_ROLL, cleanBaseRoll } from './notation';
 import { DEFAULT_ACCENT, isHexColor } from './obsidianTheme';
+import { DEFAULT_RECENT, RECENT_MAX } from './recentRolls';
+import { cleanLogPath, DEFAULT_LOG_PATH, LOG_ROLLS, type LogRolls } from './rollLog';
 import type { ObsidianTray } from './tray';
 import { mountRoomCard } from './roomCard';
 
@@ -40,6 +43,12 @@ export interface PluginData {
     scanText: boolean;
     /** The panel has been opened once; after that Obsidian remembers its place */
     panelOpened: boolean;
+    /** Recent rolls the panel shows, 0 (none) to RECENT_MAX */
+    recentRolls: number;
+    /** Whose rolls the Roll Log keeps */
+    logRolls: LogRolls;
+    /** The Roll Log's note, `{{date:…}}` tokens allowed */
+    logPath: string;
 }
 
 export const DEFAULT_DICE: DiceSettings = {
@@ -59,6 +68,9 @@ export const DEFAULT_DATA: PluginData = {
     baseRoll: DEFAULT_BASE_ROLL,
     scanText: true,
     panelOpened: false,
+    recentRolls: DEFAULT_RECENT,
+    logRolls: 'off',
+    logPath: DEFAULT_LOG_PATH,
 };
 
 const oneOf = <T extends string>(choices: Record<T, string>, value: unknown, fallback: T): T => (
@@ -85,6 +97,12 @@ function parseDice(stored: Record<string, unknown> | undefined, old: Record<stri
     };
 }
 
+/** How many recent rolls to show, as stored or typed: a whole number from 0 to RECENT_MAX. */
+function cleanRecent(value: unknown): number {
+    const count = Number(value);
+    return value !== null && value !== '' && Number.isFinite(count) ? Math.min(RECENT_MAX, Math.max(0, Math.round(count))) : DEFAULT_RECENT;
+}
+
 /** data.json as stored, repaired: every field checked, old shapes read. */
 export function parseData(stored: unknown): PluginData {
     const raw = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;
@@ -101,6 +119,9 @@ export function parseData(stored: unknown): PluginData {
         baseRoll: typeof raw.baseRoll === 'string' ? cleanBaseRoll(raw.baseRoll) ?? DEFAULT_BASE_ROLL : DEFAULT_BASE_ROLL,
         scanText: raw.scanText !== false,
         panelOpened: raw.panelOpened === true,
+        recentRolls: cleanRecent(raw.recentRolls),
+        logRolls: oneOf(LOG_ROLLS, raw.logRolls, DEFAULT_DATA.logRolls),
+        logPath: typeof raw.logPath === 'string' && cleanLogPath(raw.logPath) ? raw.logPath.trim() : DEFAULT_LOG_PATH,
     };
 }
 
@@ -125,6 +146,10 @@ export interface SettingsHost extends Plugin {
     setAccent(accent: string): void;
     setProfile(profile: { name: string; color: string }): void;
     refreshChips(): void;
+    /** The panel shows this many recent rolls from now on */
+    setRecentRolls(count: number): void;
+    /** Empty the panel's recent rolls (not the Dice Bag's history) */
+    clearRecentRolls(): void;
 }
 
 /** A player's name and color before they pick their own */
@@ -206,6 +231,43 @@ export class DicePlusSettingTab extends PluginSettingTab {
             },
             {
                 type: 'group',
+                heading: 'Logs',
+                items: [
+                    {
+                        name: 'Recent rolls',
+                        desc: 'How many rolls the side panel lists. 0 hides them. The Dice Bag keeps its own history.',
+                        aliases: ['History'],
+                        control: { type: 'slider', key: 'recentRolls', min: 0, max: RECENT_MAX, step: 1 },
+                    },
+                    {
+                        name: 'Clear recent rolls',
+                        desc: "Empty the side panel's list. The Dice Bag's history stays.",
+                        action: () => {
+                            this.plugin.clearRecentRolls();
+                            new Notice('Recent rolls cleared.');
+                        },
+                    },
+                    {
+                        name: 'Log rolls to a note',
+                        desc: "Add every roll to the end of a note: yours, or everyone's in a Room.",
+                        aliases: ['Roll log'],
+                        control: { type: 'dropdown', key: 'logRolls', options: LOG_ROLLS },
+                    },
+                    {
+                        name: 'Log note',
+                        desc: 'Where the log goes. {{date:YYYY-MM-DD}} starts a new note each day. Folders are made if missing.',
+                        control: {
+                            type: 'text',
+                            key: 'logPath',
+                            placeholder: DEFAULT_LOG_PATH,
+                            validate: (value: string) => (cleanLogPath(value) ? undefined : 'Give the note a name.'),
+                        },
+                        visible: () => this.plugin.data.logRolls !== 'off',
+                    },
+                ],
+            },
+            {
+                type: 'group',
                 heading: 'Appearance',
                 items: [{
                     name: 'Accent color',
@@ -221,6 +283,9 @@ export class DicePlusSettingTab extends PluginSettingTab {
         if (key === 'name') return (data.profile ?? DEFAULT_PROFILE).name;
         if (key === 'color') return (data.profile ?? DEFAULT_PROFILE).color;
         if (key === 'scanText') return data.scanText;
+        if (key === 'recentRolls') return data.recentRolls;
+        if (key === 'logRolls') return data.logRolls;
+        if (key === 'logPath') return data.logPath;
         if (isDiceKey(key)) return data.dice[key];
         return undefined;
     }
@@ -232,6 +297,19 @@ export class DicePlusSettingTab extends PluginSettingTab {
         if (key === 'scanText' && typeof value === 'boolean') {
             this.plugin.data.scanText = value;
             await this.plugin.saveSettings();
+            this.plugin.refreshChips();
+        }
+        if (key === 'recentRolls') this.plugin.setRecentRolls(cleanRecent(value));
+        if (key === 'logRolls' && typeof value === 'string' && value in LOG_ROLLS) {
+            this.plugin.data.logRolls = value as LogRolls;
+            await this.plugin.saveSettings();
+            // The note's row shows only while logging is on
+            this.refreshDomState();
+        }
+        if (key === 'logPath' && typeof value === 'string' && cleanLogPath(value)) {
+            this.plugin.data.logPath = value.trim();
+            await this.plugin.saveSettings();
+            // The log note's chips stay off, wherever it now is
             this.plugin.refreshChips();
         }
         if (isDiceKey(key)) {

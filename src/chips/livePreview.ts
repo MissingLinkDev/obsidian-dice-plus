@@ -1,7 +1,9 @@
 // Roll Chips in Live Preview: a CodeMirror view plugin over the visible part
 // of the note. Notation in plain text gets a chip mark (still text: edit it by
-// clicking beside it or with the arrow keys), and our `dice:` / `dice-mod:` inline
-// code becomes a chip button unless the cursor is in it. A plain click rolls,
+// clicking beside it or with the arrow keys), unless the note escapes it
+// (chipEscapes.ts: `dice-plus: false`, a roll log, `%% dice-plus: off %%`
+// lines, a backslash before it). Our `dice:` / `dice-mod:` inline
+// code becomes a chip button, saying its own text if it has some, unless the cursor is in it. A plain click rolls,
 // right-click opens the controls; a rolled `dice-mod:` shows its total and a
 // click offers Reroll, Reset and Keep as text. Code, links, frontmatter and math are skipped.
 // With Atlas VTT on, our clicks run before Atlas's, and a Ctrl/Cmd-click on a
@@ -9,10 +11,11 @@
 // Registered by main.ts. CONTEXT.md: Roll Chip.
 import { Keymap, editorInfoField, editorLivePreviewField } from 'obsidian';
 import { syntaxTree } from '@codemirror/language';
-import { Prec, RangeSetBuilder, StateEffect } from '@codemirror/state';
+import { Prec, RangeSetBuilder, StateEffect, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { findRollChips, readInlineCode, type InlineRoll } from '../rollChips';
 import { wholeNotation } from '../notation';
+import { lineIsOff, offRanges, type LineRange } from '../chipEscapes';
 import { chipButton, rolledChipButton } from './readingView';
 import type { ChipActions } from './chipActions';
 import type { ChipOrigin } from './statBlocks';
@@ -37,13 +40,14 @@ class ChipWidget extends WidgetType {
 
     eq(other: ChipWidget) {
         const total = (roll: InlineRoll) => roll.kind === 'rolled' ? roll.total : '';
-        return other.roll.kind === this.roll.kind && other.roll.notation === this.roll.notation && total(other.roll) === total(this.roll);
+        return other.roll.kind === this.roll.kind && other.roll.notation === this.roll.notation
+            && other.roll.text === this.roll.text && total(other.roll) === total(this.roll);
     }
 
     toDOM() {
         const button = this.roll.kind === 'rolled'
-            ? rolledChipButton(this.roll.notation, this.roll.total, { reroll: this.onRoll, write: this.write })
-            : chipButton(this.roll.notation, this.actions, this.roll.notation, this.onRoll, this.sourcePath);
+            ? rolledChipButton(this.roll.notation, this.roll.total, { reroll: this.onRoll, write: this.write }, this.roll.text)
+            : chipButton(this.roll.notation, this.actions, this.roll.text ?? this.roll.notation, this.onRoll, this.sourcePath);
         // Keep the editor from moving the cursor into the chip, which would show its source instead
         button.addEventListener('mousedown', event => event.preventDefault());
         return button;
@@ -61,13 +65,26 @@ interface Found {
     decoration: Decoration;
 }
 
+/** Each version of a note's text and its `%% dice-plus: off %%` ranges */
+const offRangesByDoc = new WeakMap<Text, LineRange[]>();
+
+function offRangesOf(doc: Text): LineRange[] {
+    let ranges = offRangesByDoc.get(doc);
+    if (!ranges) {
+        ranges = offRanges(doc.toString());
+        offRangesByDoc.set(doc, ranges);
+    }
+    return ranges;
+}
+
 function build(view: EditorView, actions: ChipActions): DecorationSet {
     const builder = new RangeSetBuilder<Decoration>();
     const { state } = view;
     if (!state.field(editorLivePreviewField, false)) return builder.finish();
     const selection = state.selection.main;
-    const scanText = actions.scanText();
     const sourcePath = state.field(editorInfoField, false)?.file?.path;
+    const scanText = actions.scanText() && !actions.autoChipsOff(sourcePath);
+    const off = scanText ? offRangesOf(state.doc) : [];
     const found: Found[] = [];
 
     for (const { from, to } of view.visibleRanges) {
@@ -95,7 +112,7 @@ function build(view: EditorView, actions: ChipActions): DecorationSet {
                     };
                     const onRoll = roll.kind === 'roll'
                         ? () => actions.roll(roll.notation, { el: null, sourcePath })
-                        : () => actions.rollIntoEditor(roll.notation, original, place, sourcePath);
+                        : () => actions.rollIntoEditor(roll.notation, original, place, sourcePath, roll.text);
                     const write = (replacement: string) => { place(replacement); };
                     found.push({ from: start, to: end, decoration: Decoration.replace({ widget: new ChipWidget(roll, onRoll, actions, write, sourcePath) }) });
                     return false;
@@ -112,6 +129,10 @@ function build(view: EditorView, actions: ChipActions): DecorationSet {
         skips.sort((a, b) => a.from - b.from);
         for (let pos = from; pos <= to;) {
             const line = state.doc.lineAt(pos);
+            if (lineIsOff(off, line.number - 1)) {
+                pos = line.to + 1;
+                continue;
+            }
             let segmentStart = line.from;
             const lineSkips = skips.filter(skip => skip.to > line.from && skip.from < line.to);
             for (const edge of [...lineSkips, { from: line.to, to: line.to }]) {
@@ -119,6 +140,8 @@ function build(view: EditorView, actions: ChipActions): DecorationSet {
                 if (segmentEnd > segmentStart) {
                     const text = state.sliceDoc(segmentStart, segmentEnd);
                     for (const chip of findRollChips(text, actions.baseRoll())) {
+                        // Written after a backslash (`\+5`): the backslash may be a syntax node of its own, so look in the note
+                        if (state.sliceDoc(segmentStart + chip.start - 1, segmentStart + chip.start) === '\\') continue;
                         found.push({
                             from: segmentStart + chip.start,
                             to: segmentStart + chip.end,

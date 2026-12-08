@@ -11,19 +11,21 @@ export interface ChipActions {
     roll(notation: string, origin?: ChipOrigin): void;
     /** Show the controls with this notation in their field, and the stat block's name it rolls in */
     edit(notation: string, origin?: ChipOrigin): void;
-    /** Roll, then replace the `dice-mod:` span in the note with its rolled code (Reading view: found by replaceModChip) */
-    rollIntoNote(notation: string, target: ModChipTarget | null, sourcePath?: string): void;
+    /** Roll, then replace the `dice-mod:` span in the note with its rolled code, keeping the chip's own text (Reading view: found by replaceModChip) */
+    rollIntoNote(notation: string, target: ModChipTarget | null, sourcePath?: string, text?: string): void;
     /** Replace the `dice-mod:` span in the note with this text (Reading view: Reset, Keep as text) */
     replaceInNote(target: ModChipTarget, replacement: string, sourcePath?: string): void;
     /**
      * Roll a `dice-mod:` chip the editor can still touch (Live Preview, table
      * cells included): `place` swaps the chip for the given marker right away
      * and says whether it could; the rolled code then replaces the marker, or
-     * the chip comes back if the roll fails
+     * the chip comes back if the roll fails. The chip's own text stays in the rolled code
      */
-    rollIntoEditor(notation: string, original: string, place: (marker: string) => boolean, sourcePath?: string): void;
+    rollIntoEditor(notation: string, original: string, place: (marker: string) => boolean, sourcePath?: string, text?: string): void;
     /** The Base Roll for bare bonuses, or 'off' */
     baseRoll(): string;
     /** Whether plain text in notes is scanned for notation */
     scanText(): boolean;
+    /** Whether this note wants no chips found in its text: marked `dice-plus: false`, or a roll log */
+    autoChipsOff(sourcePath?: string): boolean;
 }

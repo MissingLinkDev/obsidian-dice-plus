@@ -1,17 +1,21 @@
 // dice-mod write-back for the Obsidian Plugin: a `dice-mod:` Roll Chip
 // rewrites its own span in the note. Rolled, it becomes `dice-mod: 4d6kh3 =
 // 14`, which shows as the total and can be rerolled, reset to the bare chip,
-// or kept as plain text. Pure; the chip's handlers pass the note through
+// or kept as plain text. A chip's own text (`dice-mod: [Stats] 4d6kh3`) stays
+// through all of it. Pure; the chip's handlers pass the note through
 // vault.process with it. CONTEXT.md: Roll Chip.
 
+/** The chip's own text as its code writes it: `[Stats] `, or nothing. */
+const textPart = (text?: string) => (text ? `[${text}] ` : '');
+
 /** The code a rolled chip leaves in the note, with its backticks. */
-export function rolledCode(notation: string, total: number | string): string {
-    return `\`dice-mod: ${notation} = ${total}\``;
+export function rolledCode(notation: string, total: number | string, text?: string): string {
+    return `\`dice-mod: ${textPart(text)}${notation} = ${total}\``;
 }
 
 /** The code of the chip before it rolled, with its backticks. */
-export function unrolledCode(notation: string): string {
-    return `\`dice-mod: ${notation}\``;
+export function unrolledCode(notation: string, text?: string): string {
+    return `\`dice-mod: ${textPart(text)}${notation}\``;
 }
 
 /** Which chip was rolled: its code text, the line it rendered on, and which of its kind on that line. */

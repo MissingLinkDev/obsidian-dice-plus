@@ -1,7 +1,10 @@
 // Roll Chips in Reading view: a Markdown post-processor turning notation in a
 // note's plain text, and our `dice:` / `dice-mod:` inline code, into buttons, and
 // the `dice-plus` fence into a list of them. It skips code, links and
-// frontmatter. Alone it runs after other plugins (sortOrder), leaving what Dice
+// frontmatter, and text the note escapes (chipEscapes.ts): a note marked
+// `dice-plus: false`, a roll log, lines between `%% dice-plus: off %%` and
+// `on`, and rolls written after a backslash. Escaped text is marked, so the
+// dice links Atlas VTT still makes in it stay Atlas's and are never taken over. Alone it runs after other plugins (sortOrder), leaving what Dice
 // Roller already made a chip; with Atlas VTT on it runs before Atlas instead,
 // and afterwards takes over the dice links Atlas still made in the note.
 // Atlas's statblocks are React's to redraw, so their links are left in place
@@ -10,6 +13,7 @@
 // what a chip does is ChipActions'. CONTEXT.md: Roll Chip, Roll As.
 import type { MarkdownPostProcessorContext } from 'obsidian';
 import { findRollChips, readInlineCode } from '../rollChips';
+import { escapedTexts, lineIsOff, offRanges, withoutEscaped, type LineRange } from '../chipEscapes';
 import { wholeNotation, withLabel } from '../notation';
 import type { ModChipTarget } from '../diceMod';
 import type { ChipActions } from './chipActions';
@@ -24,16 +28,24 @@ export const BEFORE_ATLAS_SORT_ORDER = -100;
 /** Atlas VTT's statblocks: React's to redraw, so their links stay in place and roll on Dice+ by their clicks (statBlocks.ts) */
 const ATLAS_STATBLOCK = '.atlas-statblock, .atlas-statblock-fence, .atlas-sb-markdown';
 
-/** Never scanned: code, links, frontmatter and properties, math, other plugins' chips, our own */
+/** Marks text the note escapes: our scans pass it by, and Atlas VTT's dice links in it stay Atlas's */
+const ESCAPED = 'dice-plus-escaped';
+
+function markEscaped(el: HTMLElement): void {
+    el.addClass(ESCAPED);
+}
+
+/** Never scanned: code, links, frontmatter and properties, math, other plugins' chips, our own, what the note escapes */
 const SKIP = [
     'code', 'pre', 'a', 'button', 'script', 'style', 'svg', 'mjx-container', '.math',
     '.frontmatter', '.metadata-container', '.internal-embed',
-    '.atlas-dice-link', '.atlas-editor-dice', '.dice-roller', '.dice-plus-chip',
+    '.atlas-dice-link', '.atlas-editor-dice', '.dice-roller', '.dice-plus-chip', '.dice-plus-escaped',
 ].join(',');
 
 /**
  * A chip button: click rolls (or, for a `dice-mod:` chip, `onRoll` rolls it into
- * the note), right-click opens the grid with its notation.
+ * the note), right-click opens the grid with its notation. `text` is what it
+ * says: the notation as written, or the chip's own text.
  */
 export function chipButton(notation: string, actions: ChipActions, text = notation, onRoll?: () => void, sourcePath?: string): HTMLButtonElement {
     const button = createEl('button', { cls: 'dice-plus-chip', text, attr: { 'data-notation': notation, 'aria-label': `Roll ${notation}` } });
@@ -52,13 +64,13 @@ export function chipButton(notation: string, actions: ChipActions, text = notati
     return button;
 }
 
-/** A rolled `dice-mod:` chip: shows the total; a click (or right-click) offers Reroll, Reset and Keep as text. */
-export function rolledChipButton(notation: string, total: string, choices: ModMenuChoices): HTMLButtonElement {
+/** A rolled `dice-mod:` chip: shows the total; a click (or right-click) offers Reroll, Reset (to its own text, if it has one) and Keep as text. */
+export function rolledChipButton(notation: string, total: string, choices: ModMenuChoices, text?: string): HTMLButtonElement {
     const button = createEl('button', { cls: 'dice-plus-chip is-mod is-rolled', text: total, attr: { 'data-notation': notation, 'aria-label': `${notation} rolled ${total}` } });
     const open = (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
-        showModMenu(event, notation, total, choices);
+        showModMenu(event, notation, total, choices, text);
     };
     button.addEventListener('click', open);
     button.addEventListener('contextmenu', open);
@@ -78,16 +90,26 @@ export function textNodes(el: HTMLElement): Text[] {
     return nodes;
 }
 
-/** Replace the chips' spans in one text node with buttons. */
-export function chipText(node: Text, actions: ChipActions, sourcePath?: string): void {
+/**
+ * Replace the chips' spans in one text node with buttons, leaving out rolls
+ * written after a backslash: still in the text (`\2d6`), or, when Markdown ate
+ * it (`\+5`), among the section's `escaped` rolls.
+ */
+export function chipText(node: Text, actions: ChipActions, sourcePath?: string, escaped?: Set<string>): void {
     const text = node.nodeValue ?? '';
-    const chips = findRollChips(text, actions.baseRoll());
-    if (chips.length === 0) return;
+    const found = findRollChips(text, actions.baseRoll());
+    if (found.length === 0) return;
+    const kept = new Set(withoutEscaped(text, found).filter(chip => !escaped?.has(text.slice(chip.start, chip.end))));
     const parts = createFragment();
     let at = 0;
-    for (const chip of chips) {
+    for (const chip of found) {
         if (chip.start > at) parts.append(text.slice(at, chip.start));
-        parts.append(chipButton(chip.notation, actions, text.slice(chip.start, chip.end), undefined, sourcePath));
+        const written = text.slice(chip.start, chip.end);
+        if (kept.has(chip)) {
+            parts.append(chipButton(chip.notation, actions, written, undefined, sourcePath));
+        } else {
+            markEscaped(parts.createSpan({ text: written }));
+        }
         at = chip.end;
     }
     if (at < text.length) parts.append(text.slice(at));
@@ -118,7 +140,19 @@ function modTarget(code: string, k: number, el: HTMLElement, ctx: MarkdownPostPr
     return { code, line: null, nth: 0 };
 }
 
-/** The post-processor: our inline code first, then plain text. */
+/** The last note source's off ranges: each section of a note asks with the same text */
+let lastOff: { source: string; ranges: LineRange[] } | null = null;
+
+function offRangesOf(source: string): LineRange[] {
+    if (lastOff?.source !== source) lastOff = { source, ranges: offRanges(source) };
+    return lastOff.ranges;
+}
+
+/**
+ * The post-processor: our inline code first, then plain text, unless the note
+ * or this section is off. Without section info (some embeds and hovers) only
+ * the note's own setting and backslashes left in the text are honored.
+ */
 export function processReadingView(el: HTMLElement, ctx: MarkdownPostProcessorContext, actions: ChipActions): void {
     const modCounts = new Map<string, number>();
     for (const code of Array.from(el.querySelectorAll('code'))) {
@@ -130,16 +164,24 @@ export function processReadingView(el: HTMLElement, ctx: MarkdownPostProcessorCo
             const k = modCounts.get(content) ?? 0;
             modCounts.set(content, k + 1);
             const target = modTarget(content.trim(), k, el, ctx);
-            const reroll = () => actions.rollIntoNote(roll.notation, target, ctx.sourcePath);
+            const reroll = () => actions.rollIntoNote(roll.notation, target, ctx.sourcePath, roll.text);
             code.replaceWith(roll.kind === 'rolled'
-                ? rolledChipButton(roll.notation, roll.total, { reroll, write: text => actions.replaceInNote(target, text, ctx.sourcePath) })
-                : chipButton(roll.notation, actions, roll.notation, reroll, ctx.sourcePath));
+                ? rolledChipButton(roll.notation, roll.total, { reroll, write: text => actions.replaceInNote(target, text, ctx.sourcePath) }, roll.text)
+                : chipButton(roll.notation, actions, roll.text ?? roll.notation, reroll, ctx.sourcePath));
         } else {
-            code.replaceWith(chipButton(roll.notation, actions, roll.notation, undefined, ctx.sourcePath));
+            code.replaceWith(chipButton(roll.notation, actions, roll.text ?? roll.notation, undefined, ctx.sourcePath));
         }
     }
     if (!actions.scanText()) return;
-    for (const node of textNodes(el)) chipText(node, actions, ctx.sourcePath);
+    if (actions.autoChipsOff(ctx.sourcePath)) return markEscaped(el);
+    const section = ctx.getSectionInfo(el);
+    let escaped: Set<string> | undefined;
+    if (section) {
+        if (lineIsOff(offRangesOf(section.text), section.lineStart)) return markEscaped(el);
+        const lines = section.text.split('\n').slice(section.lineStart, section.lineEnd + 1);
+        escaped = escapedTexts(lines.join('\n'), actions.baseRoll());
+    }
+    for (const node of textNodes(el)) chipText(node, actions, ctx.sourcePath, escaped);
 }
 
 /**
@@ -149,7 +191,7 @@ export function processReadingView(el: HTMLElement, ctx: MarkdownPostProcessorCo
  */
 export function takeOverAtlasLinks(el: HTMLElement, actions: ChipActions, sourcePath?: string): void {
     for (const link of Array.from(el.querySelectorAll<HTMLElement>('.atlas-dice-link'))) {
-        if (link.closest(ATLAS_STATBLOCK)) continue;
+        if (link.closest(ATLAS_STATBLOCK) || link.closest(`.${ESCAPED}`)) continue;
         const notation = wholeNotation(link.dataset.formula ?? link.textContent ?? '');
         if (notation) link.replaceWith(chipButton(notation, actions, link.textContent ?? notation, undefined, sourcePath));
     }

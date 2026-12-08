@@ -2,7 +2,8 @@
 // Embed drawn over the workspace, with the dice grid in a right-sidebar view,
 // the Bag Embed in a modal, Roll Chips in notes (Reading view and Live
 // Preview), `dice-mod:` write-back, Rooms from the settings tab, commands and a
-// public API. Rolls from a stat block are made in its creature's name
+// public API. It keeps the panel's recent rolls (recentRolls.ts) and writes the
+// Roll Log (rollLog.ts). Rolls from a stat block are made in its creature's name
 // (statBlocks.ts). Dice+ itself (the Tray, the Bag, the dice) comes through
 // the SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
 // CONTEXT.md: Obsidian Plugin, Roll Chip, Roll As, Tray Embed, Bag Embed.
@@ -23,10 +24,17 @@ import { statBlockRoll, watchStatBlocks, type ChipOrigin } from './chips/statBlo
 import { withLabel } from './notation';
 import { replaceModChip, rolledCode, type ModChipTarget } from './diceMod';
 import { createApi, type DicePlusApi } from './api';
+import { noteIsOff } from './chipEscapes';
+import { parseRecent, RecentRolls } from './recentRolls';
+import { isLogNote, shouldLog } from './rollLog';
+import { startRollLog } from './rollLogNote';
 import { APP_ICON, APP_ICON_SVG } from './diceIcons';
 
 /** How long roll() waits for a result before giving up */
 const RESULT_WAIT_MS = 60_000;
+
+/** The panel's recent rolls, in the plugin's folder beside data.json */
+const RECENT_FILE = 'recent-rolls.json';
 
 export default class DicePlusPlugin extends Plugin implements SettingsHost {
     data!: PluginData;
@@ -39,15 +47,22 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     private lastRollAs: string | undefined;
     private readonly watchedDocs = new Set<Document>();
     private lastResult: DiceRollResult | null = null;
+    recent!: RecentRolls;
+    private readonly rollLog = startRollLog(this.app);
+    /** Each note's last known `dice-plus: false`, to redraw its chips when that flips */
+    private readonly notesOff = new Map<string, boolean>();
 
     async onload() {
         this.data = parseData(await this.loadData());
+        this.recent = new RecentRolls(parseRecent(await this.readRecent()), list => void this.writeRecent(list));
 
         this.registerView(PANEL_VIEW, leaf => new DicePlusPanelView(leaf, {
             tray: () => this.tray,
             openBag: () => this.bag?.open(),
             rolled: (notation, rollAs) => { this.lastNotation = notation; this.lastRollAs = rollAs; },
             resultActions: () => this.resultActions(),
+            recent: () => this.recent,
+            recentLimit: () => this.data.recentRolls,
         }));
         addIcon(APP_ICON, APP_ICON_SVG);
         this.addRibbonIcon(APP_ICON, 'Dice+', () => void this.openPanel());
@@ -61,7 +76,7 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         }, BEFORE_ATLAS_SORT_ORDER);
         this.registerMarkdownPostProcessor((el, ctx) => {
             if (!this.atlasEnabled()) processReadingView(el, ctx, actions);
-            else if (actions.scanText()) takeOverAtlasLinks(el, actions);
+            else if (actions.scanText() && !actions.autoChipsOff(ctx.sourcePath)) takeOverAtlasLinks(el, actions);
         }, READING_SORT_ORDER);
         try {
             this.registerMarkdownCodeBlockProcessor('dice-plus', (source, el) => processFence(source, el, actions));
@@ -71,6 +86,14 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.registerEditorExtension(livePreviewChips(actions));
 
         this.registerEvent(this.app.workspace.on('css-change', () => this.applyTheme()));
+        // A note's chips follow its `dice-plus` property as soon as Obsidian reads it
+        this.registerEvent(this.app.metadataCache.on('changed', (file, _data, cache) => {
+            const off = noteIsOff(cache.frontmatter);
+            const was = this.notesOff.get(file.path) ?? false;
+            if (off) this.notesOff.set(file.path, true);
+            else this.notesOff.delete(file.path);
+            if (off !== was) this.refreshChips();
+        }));
         // A popout window gets the accent too, for the chips in its notes, and its stat blocks roll on Dice+
         this.registerEvent(this.app.workspace.on('window-open', win => {
             applyAccentVariables(win.doc, this.data.accent);
@@ -111,9 +134,14 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
 
         this.register(this.tray.onResult(event => {
             if (event.isOwn) this.lastResult = event.result;
+            this.recent.add(event.result);
+            if (shouldLog(this.data.logRolls, event.isOwn)) this.rollLog.append(this.data.logPath, event.result);
             this.popup?.show(event);
             this.app.workspace.trigger('dice-plus:result', event.result, event.isOwn);
         }));
+        // The first run takes the tray's history in, once
+        const stopSeeding = this.tray.onHistoryChange(history => this.recent.seed(history));
+        this.register(stopSeeding);
         void this.tray.tray.ready.then(() => {
             this.app.workspace.trigger('dice-plus:api-ready', this.api);
         }, () => {});
@@ -182,14 +210,25 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
                 const chip = this.chipRoll(notation, origin);
                 void this.openPanel(chip.notation, chip.rollAs);
             },
-            rollIntoNote: (notation, target, sourcePath) => void this.rollIntoNote(notation, target, sourcePath),
+            rollIntoNote: (notation, target, sourcePath, text) => void this.rollIntoNote(notation, target, sourcePath, text),
             replaceInNote: (target, replacement, sourcePath) => void this.writeModChip(target, replacement, sourcePath).then(written => {
                 if (!written) new Notice('The chip moved, so nothing was written.');
             }),
-            rollIntoEditor: (notation, original, place, sourcePath) => void this.rollIntoEditor(notation, original, place, sourcePath),
+            rollIntoEditor: (notation, original, place, sourcePath, text) => void this.rollIntoEditor(notation, original, place, sourcePath, text),
             baseRoll: () => this.data.baseRoll,
             scanText: () => this.data.scanText,
+            autoChipsOff: sourcePath => this.autoChipsOff(sourcePath),
         };
+    }
+
+    /** Whether a note wants no chips found in its text: marked `dice-plus: false`, or a Roll Log note. */
+    private autoChipsOff(sourcePath?: string): boolean {
+        if (!sourcePath) return false;
+        if (isLogNote(this.data.logPath, sourcePath)) return true;
+        const file = this.app.vault.getFileByPath(sourcePath);
+        const off = !!file && noteIsOff(this.app.metadataCache.getFileCache(file)?.frontmatter);
+        if (off) this.notesOff.set(sourcePath, true);
+        return off;
     }
 
     /** A chip's roll as its origin makes it: in a stat block's name, labelled with its ability unless it has a label. */
@@ -252,11 +291,11 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         return settled;
     }
 
-    /** A `dice-mod:` chip in Reading view: roll, then leave the rolled code where the chip was. */
-    private async rollIntoNote(notation: string, target: ModChipTarget | null, sourcePath?: string) {
+    /** A `dice-mod:` chip in Reading view: roll, then leave the rolled code (with the chip's own text) where the chip was. */
+    private async rollIntoNote(notation: string, target: ModChipTarget | null, sourcePath?: string, text?: string) {
         try {
             const total = (await this.rollAndWait(notation)).result.totalValue;
-            const written = target ? await this.writeModChip(target, rolledCode(notation, total), sourcePath) : false;
+            const written = target ? await this.writeModChip(target, rolledCode(notation, total, text), sourcePath) : false;
             if (!written) new Notice(`Rolled ${total}; the chip moved, so nothing was written.`);
         } catch (error) {
             new Notice(error instanceof Error ? error.message : 'Could not roll.');
@@ -281,15 +320,15 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
      * A `dice-mod:` chip in Live Preview: swap it for a marker no other chip
      * has, roll, then put the rolled code where the marker is. The marker is found
      * by text, so edits elsewhere meanwhile, duplicate chips and table cells
-     * don't matter; a failed roll puts the chip back.
+     * don't matter; a failed roll puts the chip back. The chip's own text stays.
      */
-    private async rollIntoEditor(notation: string, original: string, place: (marker: string) => boolean, sourcePath?: string) {
+    private async rollIntoEditor(notation: string, original: string, place: (marker: string) => boolean, sourcePath?: string, text?: string) {
         const marker = `\`dice-rolling ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}\``;
         const path = sourcePath ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path;
         if (!path || !place(marker)) return void new Notice('The chip changed before it could roll. Try again.');
         let replacement = original;
         try {
-            replacement = rolledCode(notation, (await this.rollAndWait(notation)).result.totalValue);
+            replacement = rolledCode(notation, (await this.rollAndWait(notation)).result.totalValue, text);
         } catch (error) {
             new Notice(error instanceof Error ? error.message : 'Could not roll.');
         }
@@ -395,6 +434,40 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
 
     async saveSettings() {
         await this.saveData(this.data);
+    }
+
+    private recentPath(): string {
+        return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/${RECENT_FILE}`;
+    }
+
+    /** The saved recent rolls, or null if there are none yet (or they can't be read). */
+    private async readRecent(): Promise<unknown> {
+        try {
+            const adapter = this.app.vault.adapter;
+            const path = this.recentPath();
+            return (await adapter.exists(path)) ? JSON.parse(await adapter.read(path)) as unknown : null;
+        } catch (error) {
+            console.warn('[Dice+] Could not read recent rolls:', error);
+            return null;
+        }
+    }
+
+    private async writeRecent(list: unknown[]) {
+        try {
+            await this.app.vault.adapter.write(this.recentPath(), JSON.stringify(list));
+        } catch (error) {
+            console.warn('[Dice+] Could not save recent rolls:', error);
+        }
+    }
+
+    setRecentRolls(count: number) {
+        this.data.recentRolls = count;
+        void this.saveSettings();
+        this.recent.refresh();
+    }
+
+    clearRecentRolls() {
+        this.recent.clear();
     }
 
     updateDice(patch: Partial<DiceSettings>) {
