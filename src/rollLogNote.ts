@@ -6,6 +6,14 @@ import { moment, normalizePath, Notice, TFile, type App } from 'obsidian';
 import type { ShownRoll } from './resultView';
 import { hasDateToken, LOG_NOTE_START, logLine, logPath } from './rollLog';
 
+/**
+ * The part of Obsidian's bundled moment we use, typed here: moment's own
+ * types come from a package this plugin doesn't list, so a checker that
+ * installs only our dependencies would see it untyped.
+ */
+type MomentAt = (time: number) => { format(pattern: string): string };
+const momentAt = moment as unknown as MomentAt;
+
 /** Appends rolls to the log; a failed write says so once per note and keeps going. */
 export function startRollLog(app: App) {
     let queue: Promise<void> = Promise.resolve();
@@ -20,7 +28,7 @@ export function startRollLog(app: App) {
     }
 
     async function write(template: string, roll: ShownRoll) {
-        const when = moment(roll.timestamp);
+        const when = momentAt(roll.timestamp);
         const path = normalizePath(logPath(template, pattern => when.format(pattern)));
         if (!path) return;
         const line = logLine(roll, when.format(hasDateToken(template) ? 'HH:mm' : 'YYYY-MM-DD HH:mm'));
