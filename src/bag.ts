@@ -4,11 +4,14 @@
 // lives hidden between openings, because moving or remounting an iframe
 // reloads it. Patreon sign-in finishes in the system browser, which often
 // opens behind Obsidian, so a notice stays up while the bag waits on it.
-// Called by main.ts, which also opens it from the controls' Bag button.
-// CONTEXT.md: Bag Embed, Dice Bag.
+// A new player's bag gets the Starter Set the settings name (or asks), read
+// once as the bag loads. Called by main.ts, which also opens it from the
+// controls' Bag button.
+// CONTEXT.md: Bag Embed, Dice Bag, Starter Set.
 import { Notice } from 'obsidian';
 import { DicePlusBag, type EmbedTheme } from '@dice-plus/sdk';
 import { OBSIDIAN_ACCESS_KEY, EMBED_BASE_URL } from './accessKey';
+import type { StarterSet } from './settings';
 
 export interface ObsidianBag {
     readonly bag: DicePlusBag;
@@ -20,7 +23,7 @@ export interface ObsidianBag {
 }
 
 /** Starts the Bag Embed hidden, in a modal shown by open(). */
-export function startObsidianBag(body: HTMLElement, theme: EmbedTheme): ObsidianBag {
+export function startObsidianBag(body: HTMLElement, theme: EmbedTheme, starterSet: StarterSet): ObsidianBag {
     const backdrop = body.createDiv({ cls: 'dice-plus-bag-backdrop' });
     const panel = body.createDiv({ cls: 'dice-plus-bag', attr: { 'aria-label': 'Dice bag' } });
     let shown = false;
@@ -56,6 +59,7 @@ export function startObsidianBag(body: HTMLElement, theme: EmbedTheme): Obsidian
         container: panel.createDiv({ cls: 'dice-plus-embed' }),
         baseUrl: EMBED_BASE_URL,
         theme,
+        starterSet,
     });
     bag.on('close-requested', () => show(false));
     bag.on('unauthorized', ({ message }) => new Notice(`Dice+: ${message}`));

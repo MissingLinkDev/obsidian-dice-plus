@@ -28,6 +28,8 @@ export interface StatBlockRoll {
 
 const ATLAS_BLOCK = '.atlas-statblock';
 const FS_BLOCK = '.obsidian-statblock-plugin';
+/** Atlas's stat block popups (a token's, a link's), which stay open only while Ctrl/Cmd is held */
+const ATLAS_POPUP = '.atlas-statblock-preview-window, .statblock-hover-preview';
 /** Any drawn stat block */
 export const STAT_BLOCK = `${ATLAS_BLOCK}, ${FS_BLOCK}`;
 
@@ -87,7 +89,8 @@ const SETTLE_MS = 150;
 /**
  * In one window: rolls another plugin's dice inside stat blocks on Dice+ (a
  * click rolls, a right-click opens the controls, Ctrl/Cmd-click leaves it to
- * that plugin), and chips the text of Atlas's blocks once Atlas has drawn them.
+ * that plugin, except in Atlas's popups, where Ctrl/Cmd is what holds them
+ * open), and chips the text of Atlas's blocks once Atlas has drawn them.
  * Atlas draws its blocks after Obsidian's post-processors run, so they are
  * watched for instead. Returns what stops it.
  */
@@ -96,11 +99,11 @@ export function watchStatBlocks(doc: Document, actions: ChipActions, sourcePathO
     if (!win) return () => {};
 
     const take = (event: MouseEvent | KeyboardEvent) => {
-        if (event.ctrlKey || event.metaKey) return;
         if (event instanceof win.KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
         const el = event.target && 'closest' in event.target ? event.target as Element : null;
         const taken = el ? takenDice(el, actions.baseRoll()) : null;
         if (!taken) return;
+        if ((event.ctrlKey || event.metaKey) && !taken.die.closest(ATLAS_POPUP)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         const origin = { el: taken.die, sourcePath: sourcePathOf(taken.die) };

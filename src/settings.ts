@@ -5,7 +5,7 @@
 // Room, Player, Roll Chips, Dice, Logs and Appearance, declared so Obsidian's
 // settings search finds them. Changes apply at once; the Room card
 // (roomCard.ts) follows the Room on its own. Called by main.ts.
-// CONTEXT.md: Room, Base Roll, Obsidian Theme.
+// CONTEXT.md: Room, Base Roll, Starter Set, Obsidian Theme.
 import { Notice, PluginSettingTab, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
 import type { SettleTime, TraySettings } from '@dice-plus/sdk';
 import { BASE_ROLL_PRESETS, DEFAULT_BASE_ROLL, cleanBaseRoll } from './notation';
@@ -21,6 +21,9 @@ type GraphicsQuality = keyof typeof QUALITIES;
 /** The tray's critical effect styles */
 const CRIT_STYLES = { classic: 'Classic', divine: 'Divine', arcane: 'Arcane', minimal: 'Minimal' } as const;
 type CritStyle = keyof typeof CRIT_STYLES;
+/** The Starter Set a new Dice Bag gets: the bag asks which game (the default), or Polyhedral */
+const STARTER_SETS = { ask: 'Ask which game', polyhedral: 'Polyhedral' } as const;
+export type StarterSet = keyof typeof STARTER_SETS;
 
 /** How the dice roll and look on this player's tray. */
 export interface DiceSettings {
@@ -49,6 +52,8 @@ export interface PluginData {
     logRolls: LogRolls;
     /** The Roll Log's note, `{{date:…}}` tokens allowed */
     logPath: string;
+    /** What a new Dice Bag starts with; a bag already holding dice keeps them */
+    starterSet: StarterSet;
 }
 
 export const DEFAULT_DICE: DiceSettings = {
@@ -71,6 +76,7 @@ export const DEFAULT_DATA: PluginData = {
     recentRolls: DEFAULT_RECENT,
     logRolls: 'off',
     logPath: DEFAULT_LOG_PATH,
+    starterSet: 'ask',
 };
 
 const oneOf = <T extends string>(choices: Record<T, string>, value: unknown, fallback: T): T => (
@@ -122,6 +128,7 @@ export function parseData(stored: unknown): PluginData {
         recentRolls: cleanRecent(raw.recentRolls),
         logRolls: oneOf(LOG_ROLLS, raw.logRolls, DEFAULT_DATA.logRolls),
         logPath: typeof raw.logPath === 'string' && cleanLogPath(raw.logPath) ? raw.logPath.trim() : DEFAULT_LOG_PATH,
+        starterSet: oneOf(STARTER_SETS, raw.starterSet, DEFAULT_DATA.starterSet),
     };
 }
 
@@ -150,6 +157,8 @@ export interface SettingsHost extends Plugin {
     setRecentRolls(count: number): void;
     /** Empty the panel's recent rolls (not the Dice Bag's history) */
     clearRecentRolls(): void;
+    /** A new Dice Bag starts with this from now on */
+    setStarterSet(starterSet: StarterSet): void;
 }
 
 /** A player's name and color before they pick their own */
@@ -227,6 +236,12 @@ export class DicePlusSettingTab extends PluginSettingTab {
                     { name: 'Critical highlight', desc: 'Mark the highest and lowest results.', control: { type: 'toggle', key: 'critHighlight' } },
                     { name: 'Critical effects', desc: 'Play an effect on a critical result.', control: { type: 'toggle', key: 'critEffects' } },
                     { name: 'Effect style', control: { type: 'dropdown', key: 'critStyle', options: CRIT_STYLES }, visible: () => dice().critEffects },
+                    {
+                        name: 'Starter set',
+                        desc: 'The dice a new Dice Bag starts with. Ask shows a picker of games the first time the bag opens. A bag that already has dice keeps them.',
+                        aliases: ['System set', 'Game'],
+                        control: { type: 'dropdown', key: 'starterSet', options: STARTER_SETS },
+                    },
                 ],
             },
             {
@@ -286,6 +301,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
         if (key === 'recentRolls') return data.recentRolls;
         if (key === 'logRolls') return data.logRolls;
         if (key === 'logPath') return data.logPath;
+        if (key === 'starterSet') return data.starterSet;
         if (isDiceKey(key)) return data.dice[key];
         return undefined;
     }
@@ -312,6 +328,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
             // The log note's chips stay off, wherever it now is
             this.plugin.refreshChips();
         }
+        if (key === 'starterSet' && typeof value === 'string' && value in STARTER_SETS) this.plugin.setStarterSet(value as StarterSet);
         if (isDiceKey(key)) {
             this.plugin.updateDice({ [key]: value });
             // Effect style shows only while effects are on

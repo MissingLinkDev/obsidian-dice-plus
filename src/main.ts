@@ -15,7 +15,7 @@ import { startObsidianBag, type ObsidianBag } from './bag';
 import { startResultPopup, type ResultPopup } from './resultCard';
 import { DicePlusPanelView, PANEL_VIEW } from './panelView';
 import type { ResultActions } from './resultView';
-import { DEFAULT_PROFILE, DicePlusSettingTab, parseData, traySettings, type DiceSettings, type PluginData, type SettingsHost } from './settings';
+import { DEFAULT_PROFILE, DicePlusSettingTab, parseData, traySettings, type DiceSettings, type PluginData, type SettingsHost, type StarterSet } from './settings';
 import { BEFORE_ATLAS_SORT_ORDER, processFence, processReadingView, READING_SORT_ORDER, takeOverAtlasLinks } from './chips/readingView';
 import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
 import { applyAccentVariables, clearAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
@@ -129,7 +129,7 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
             this.watchStatBlocks(doc);
         }
         this.tray = startObsidianTray({ host, settings: traySettings(this.data.dice), identity: this.data.profile ?? DEFAULT_PROFILE, theme });
-        this.bag = startObsidianBag(main.body, theme);
+        this.bag = startObsidianBag(main.body, theme, this.data.starterSet);
         this.popup = startResultPopup(host, () => void this.openPanel(), () => this.resultActions());
 
         this.register(this.tray.onResult(event => {
@@ -468,6 +468,16 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
 
     clearRecentRolls() {
         this.recent.clear();
+    }
+
+    /** The bag reads its Starter Set as it loads, so it is started again with the new one. */
+    setStarterSet(starterSet: StarterSet) {
+        this.data.starterSet = starterSet;
+        void this.saveSettings();
+        if (!this.bag) return;
+        const main = this.app.workspace.containerEl.doc;
+        this.bag.destroy();
+        this.bag = startObsidianBag(main.body, obsidianEmbedTheme(main, this.data.accent), starterSet);
     }
 
     updateDice(patch: Partial<DiceSettings>) {
