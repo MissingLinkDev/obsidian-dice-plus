@@ -4,7 +4,7 @@
 // Preview), `dice-mod:` write-back, Rooms from the settings tab, commands and a
 // public API. It keeps the panel's recent rolls (recentRolls.ts) and writes the
 // Roll Log (rollLog.ts). Rolls from a stat block are made in its creature's name
-// (statBlocks.ts). Dice+ itself (the Tray, the Bag, the dice) comes through
+// (statBlocks.ts) while Roll As is on in settings. Dice+ itself (the Tray, the Bag, the dice) comes through
 // the SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
 // CONTEXT.md: Obsidian Plugin, Roll Chip, Roll As, Tray Embed, Bag Embed.
 import { MarkdownView, Notice, Plugin, TFile, addIcon, type Editor } from 'obsidian';
@@ -231,15 +231,22 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         return off;
     }
 
-    /** A chip's roll as its origin makes it: in a stat block's name, labelled with its ability unless it has a label. */
+    /** A name to roll in, while the player has Roll As on; off, every roll (rerolls and repeats of older ones too) is theirs. */
+    private rollAsOn(rollAs: string | undefined): string | undefined {
+        return this.data.rollAsNames ? rollAs : undefined;
+    }
+
+    /** A chip's roll as its origin makes it: in a stat block's name (Roll As on), labelled with its ability unless it has a label. */
     private chipRoll(notation: string, origin?: ChipOrigin): { notation: string; rollAs?: string } {
-        const { rollAs, label } = statBlockRoll(this.app, origin);
+        const { rollAs: name, label } = statBlockRoll(this.app, origin);
+        const rollAs = this.rollAsOn(name);
         const labelled = label && !/#\s*\D/.test(notation) ? withLabel(notation, label) : notation;
         return { notation: labelled, ...(rollAs ? { rollAs } : {}) };
     }
 
-    private rollChip(notation: string, rollAs?: string) {
+    private rollChip(notation: string, name?: string) {
         if (!this.tray) return void new Notice('Dice+ is still starting.');
+        const rollAs = this.rollAsOn(name);
         this.lastNotation = notation;
         this.lastRollAs = rollAs;
         this.tray.roll(notation, { rollAs }).catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
@@ -377,10 +384,11 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
             reroll: roll => {
                 const tray = this.tray;
                 if (!tray) return;
+                const rollAs = this.rollAsOn(roll.rollAs);
                 this.lastNotation = roll.result.diceNotation;
-                this.lastRollAs = roll.rollAs;
-                // A reroll is made in the same name
-                tray.roll(roll.result.diceNotation, { target: tray.room().solo ? undefined : roll.rollTarget, rollAs: roll.rollAs })
+                this.lastRollAs = rollAs;
+                // A reroll is made in the same name, unless Roll As was turned off since
+                tray.roll(roll.result.diceNotation, { target: tray.room().solo ? undefined : roll.rollTarget, rollAs })
                     .catch(error => new Notice(error instanceof Error ? error.message : 'Could not roll.'));
             },
             colorOf: playerId => {

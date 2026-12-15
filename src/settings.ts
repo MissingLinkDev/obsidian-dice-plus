@@ -44,6 +44,8 @@ export interface PluginData {
     profile: { name: string; color: string } | null;
     baseRoll: string;
     scanText: boolean;
+    /** Roll As: stat block chips roll in the creature's name; off, every roll is the player's */
+    rollAsNames: boolean;
     /** The panel has been opened once; after that Obsidian remembers its place */
     panelOpened: boolean;
     /** Recent rolls the panel shows, 0 (none) to RECENT_MAX */
@@ -72,6 +74,7 @@ export const DEFAULT_DATA: PluginData = {
     profile: null,
     baseRoll: DEFAULT_BASE_ROLL,
     scanText: true,
+    rollAsNames: true,
     panelOpened: false,
     recentRolls: DEFAULT_RECENT,
     logRolls: 'off',
@@ -124,6 +127,7 @@ export function parseData(stored: unknown): PluginData {
             : null,
         baseRoll: typeof raw.baseRoll === 'string' ? cleanBaseRoll(raw.baseRoll) ?? DEFAULT_BASE_ROLL : DEFAULT_BASE_ROLL,
         scanText: raw.scanText !== false,
+        rollAsNames: raw.rollAsNames !== false,
         panelOpened: raw.panelOpened === true,
         recentRolls: cleanRecent(raw.recentRolls),
         logRolls: oneOf(LOG_ROLLS, raw.logRolls, DEFAULT_DATA.logRolls),
@@ -219,6 +223,12 @@ export class DicePlusSettingTab extends PluginSettingTab {
                         aliases: ['Bonus'],
                         render: setting => this.renderBaseRoll(setting),
                     },
+                    {
+                        name: 'Roll as the creature',
+                        desc: "Stat block chips roll in the creature's name. Off: every roll shows your name.",
+                        aliases: ['Roll As', 'Stat block'],
+                        control: { type: 'toggle', key: 'rollAsNames' },
+                    },
                 ],
             },
             {
@@ -298,6 +308,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
         if (key === 'name') return (data.profile ?? DEFAULT_PROFILE).name;
         if (key === 'color') return (data.profile ?? DEFAULT_PROFILE).color;
         if (key === 'scanText') return data.scanText;
+        if (key === 'rollAsNames') return data.rollAsNames;
         if (key === 'recentRolls') return data.recentRolls;
         if (key === 'logRolls') return data.logRolls;
         if (key === 'logPath') return data.logPath;
@@ -314,6 +325,10 @@ export class DicePlusSettingTab extends PluginSettingTab {
             this.plugin.data.scanText = value;
             await this.plugin.saveSettings();
             this.plugin.refreshChips();
+        }
+        if (key === 'rollAsNames' && typeof value === 'boolean') {
+            this.plugin.data.rollAsNames = value;
+            await this.plugin.saveSettings();
         }
         if (key === 'recentRolls') this.plugin.setRecentRolls(cleanRecent(value));
         if (key === 'logRolls' && typeof value === 'string' && value in LOG_ROLLS) {
