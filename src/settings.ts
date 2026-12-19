@@ -7,8 +7,8 @@
 // (roomCard.ts) follows the Room on its own, and so does the Discord webhook
 // row. Called by main.ts.
 // CONTEXT.md: Room, Base Roll, Starter Set, Obsidian Theme, Discord Poster.
-import { Notice, PluginSettingTab, SecretComponent, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
-import type { SettleTime, TraySettings } from '@dice-plus/sdk';
+import { Notice, PluginSettingTab, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
+import { discord, type SettleTime, type TraySettings } from '@dice-plus/sdk';
 import { BASE_ROLL_PRESETS, DEFAULT_BASE_ROLL, cleanBaseRoll } from './notation';
 import { DEFAULT_ACCENT, isHexColor } from './obsidianTheme';
 import { DEFAULT_RECENT, RECENT_MAX } from './recentRolls';
@@ -57,8 +57,8 @@ export interface PluginData {
     logPath: string;
     /** What a new Dice Bag starts with; a bag already holding dice keeps them */
     starterSet: StarterSet;
-    /** The name of the Obsidian secret holding the Discord webhook; the URL itself never sits in the vault */
-    discordSecret: string | null;
+    /** The Discord webhook URL this player posts with, '' for none */
+    discordWebhook: string;
 }
 
 export const DEFAULT_DICE: DiceSettings = {
@@ -83,14 +83,12 @@ export const DEFAULT_DATA: PluginData = {
     logRolls: 'off',
     logPath: DEFAULT_LOG_PATH,
     starterSet: 'ask',
-    discordSecret: null,
+    discordWebhook: '',
 };
 
 const oneOf = <T extends string>(choices: Record<T, string>, value: unknown, fallback: T): T => (
     typeof value === 'string' && value in choices ? value as T : fallback
 );
-/** Obsidian's secret names: lowercase letters, digits and dashes */
-const SECRET_NAME = /^[a-z0-9-]+$/;
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 
 /**
@@ -139,7 +137,7 @@ export function parseData(stored: unknown): PluginData {
         logRolls: oneOf(LOG_ROLLS, raw.logRolls, DEFAULT_DATA.logRolls),
         logPath: typeof raw.logPath === 'string' && cleanLogPath(raw.logPath) ? raw.logPath.trim() : DEFAULT_LOG_PATH,
         starterSet: oneOf(STARTER_SETS, raw.starterSet, DEFAULT_DATA.starterSet),
-        discordSecret: typeof raw.discordSecret === 'string' && SECRET_NAME.test(raw.discordSecret) ? raw.discordSecret : null,
+        discordWebhook: typeof raw.discordWebhook === 'string' ? discord.normalizeWebhook(raw.discordWebhook) ?? '' : '',
     };
 }
 
@@ -172,8 +170,8 @@ export interface SettingsHost extends Plugin {
     setStarterSet(starterSet: StarterSet): void;
     /** Signed in to Patreon with Premium, as the Dice Bag last said */
     isPremium(): boolean;
-    /** Post to the webhook in this secret from now on; null for none */
-    setDiscordSecret(secretName: string | null): void;
+    /** Post to this webhook URL from now on; '' for none */
+    setDiscordWebhook(webhook: string): void;
     /** The webhook in use, '' for none */
     discordWebhook(): string;
 }
@@ -388,7 +386,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
 
     /**
      * The Discord webhook row, redrawn as the Room changes. Alone or as the
-     * Host it picks an Obsidian secret (Premium); as a Guest it shows whether
+     * Host it takes the webhook URL (Premium); as a Guest it shows whether
      * the Room posts, since only the Room's webhook is used there.
      */
     private renderDiscord(setting: Setting): () => void {
@@ -397,7 +395,10 @@ export class DicePlusSettingTab extends PluginSettingTab {
             setting.controlEl.empty();
             setting.descEl.empty();
             const room = tray?.room();
-            if (room && !room.solo && !room.isHost) {
+            const guest = !!room && !room.solo && !room.isHost;
+            // Editable, the field sits under the description, full width
+            setting.settingEl.toggleClass('dice-plus-stacked-setting', !guest);
+            if (guest) {
                 setting.setDesc(room.discord
                     ? 'This Room posts rolls to Everyone to Discord while its Host is here. Your own webhook is not used in a Room.'
                     : 'This Room has no Discord webhook. Your own webhook is not used in a Room.');
@@ -406,13 +407,20 @@ export class DicePlusSettingTab extends PluginSettingTab {
             }
             const premium = this.plugin.isPremium();
             setting.setDesc(premium
-                ? 'Rolls to Everyone post to this Discord channel: yours when alone, everyone\'s in a Room you host. Pick or add an Obsidian secret holding the webhook URL.'
+                ? 'Rolls to Everyone post to this Discord channel: yours when alone, everyone\'s in a Room you host. Saved in this vault\'s plugin settings, so anyone with a copy of the vault can post to the channel.'
                 : 'Premium: sign in to Patreon in the Dice Bag to post rolls to a Discord channel.');
-            const picker = new SecretComponent(this.app, setting.controlEl).setValue(this.plugin.data.discordSecret ?? '');
-            picker.setDisabled(!premium);
-            picker.onChange(name => {
-                this.plugin.setDiscordSecret(name || null);
-                if (name && !this.plugin.discordWebhook()) new Notice('That secret is not a Discord webhook URL (https://discord.com/api/webhooks/…).');
+            setting.addText(text => {
+                text.setPlaceholder('https://discord.com/api/webhooks/…').setValue(this.plugin.data.discordWebhook).setDisabled(!premium);
+                // A text input, as Obsidian styles only text-like types (never url); the hint keeps a URL keyboard
+                text.inputEl.inputMode = 'url';
+                text.inputEl.spellcheck = false;
+                // Saved when the field is left or Enter is pressed, as a whole URL
+                text.inputEl.addEventListener('change', () => {
+                    const webhook = discord.normalizeWebhook(text.getValue());
+                    if (webhook === null) return void new Notice('That is not a Discord webhook URL (https://discord.com/api/webhooks/…).');
+                    text.setValue(webhook);
+                    this.plugin.setDiscordWebhook(webhook);
+                });
             });
         };
         draw();

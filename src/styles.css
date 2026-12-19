@@ -916,3 +916,17 @@ body.theme-dark {
     background: none;
     color: var(--text-muted);
 }
+
+/* A setting whose field sits under its name and description, full width (Discord webhook) */
+.dice-plus-stacked-setting {
+    flex-wrap: wrap;
+}
+
+.dice-plus-stacked-setting .setting-item-control {
+    flex-basis: 100%;
+    margin-top: var(--size-4-2);
+}
+
+.dice-plus-stacked-setting .setting-item-control input {
+    width: 100%;
+}

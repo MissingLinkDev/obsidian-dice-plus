@@ -1,9 +1,8 @@
 // The Obsidian Plugin's Discord posting. The tray never posts to Discord, so
 // the plugin does, as the SDK's `discord` helpers lay out: alone, the player's
 // own Everyone rolls; as a Room's Host, every member's; as a Guest, none (the
-// Room's Host, or one Owlbear Rodeo player, posts them). The webhook is an
-// Obsidian secret (app.secretStorage), so it never sits in the vault; data.json
-// keeps only the secret's name. Called by main.ts and settings.ts.
+// Room's Host, or one Owlbear Rodeo player, posts them). The webhook URL is
+// kept in data.json (settings.ts). Called by main.ts.
 // CONTEXT.md: Discord Poster, Room.
 import { Notice, requestUrl, type App } from 'obsidian';
 import { discord, type DiscordSend } from '@dice-plus/sdk';
@@ -20,10 +19,17 @@ const send: DiscordSend = async (url, body) => {
     return { status: 429, retryAfter };
 };
 
-/** The webhook in the named secret, or '' when there is none or it isn't a Discord webhook. */
-export function readDiscordWebhook(app: App, secretName: string | null): string {
-    if (!secretName) return '';
-    return discord.normalizeWebhook(app.secretStorage.getSecret(secretName) ?? '') ?? '';
+/**
+ * 1.2.4 kept the webhook in an Obsidian secret, data.json only its name: the
+ * URL from that secret, or '' when there is none or it isn't a Discord webhook.
+ */
+export function readSecretWebhook(app: App, secretName: unknown): string {
+    if (typeof secretName !== 'string' || !secretName) return '';
+    try {
+        return discord.normalizeWebhook(app.secretStorage.getSecret(secretName) ?? '') ?? '';
+    } catch {
+        return '';
+    }
 }
 
 /**

@@ -29,7 +29,7 @@ import { parseRecent, RecentRolls } from './recentRolls';
 import { isLogNote, shouldLog } from './rollLog';
 import { startRollLog } from './rollLogNote';
 import { APP_ICON, APP_ICON_SVG } from './diceIcons';
-import { readDiscordWebhook, startDiscordPosting } from './discord';
+import { readSecretWebhook, startDiscordPosting } from './discord';
 
 /** How long roll() waits for a result before giving up */
 const RESULT_WAIT_MS = 60_000;
@@ -55,7 +55,14 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     private readonly notesOff = new Map<string, boolean>();
 
     async onload() {
-        this.data = parseData(await this.loadData());
+        const stored: unknown = await this.loadData();
+        this.data = parseData(stored);
+        // 1.2.4 kept the webhook in an Obsidian secret: move it into data.json once
+        const secret = stored && typeof stored === 'object' ? (stored as { discordSecret?: unknown }).discordSecret : undefined;
+        if (secret !== undefined) {
+            if (!this.data.discordWebhook) this.data.discordWebhook = readSecretWebhook(this.app, secret);
+            await this.saveSettings();
+        }
         this.recent = new RecentRolls(parseRecent(await this.readRecent()), list => void this.writeRecent(list));
 
         this.registerView(PANEL_VIEW, leaf => new DicePlusPanelView(leaf, {
@@ -483,21 +490,21 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.recent.clear();
     }
 
-    /** The bag reads its Starter Set as it loads, so it is started again with the new one. */
     isPremium() {
         return this.bag?.bag.premium()?.isPremium === true;
     }
 
     discordWebhook() {
-        return readDiscordWebhook(this.app, this.data.discordSecret);
+        return this.data.discordWebhook;
     }
 
-    setDiscordSecret(secretName: string | null) {
-        this.data.discordSecret = secretName;
+    setDiscordWebhook(webhook: string) {
+        this.data.discordWebhook = webhook;
         void this.saveSettings();
         this.discord?.announce();
     }
 
+    /** The bag reads its Starter Set as it loads, so it is started again with the new one. */
     setStarterSet(starterSet: StarterSet) {
         this.data.starterSet = starterSet;
         void this.saveSettings();
