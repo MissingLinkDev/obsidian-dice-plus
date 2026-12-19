@@ -4,9 +4,10 @@
 // Roll Log), and the settings tab, the plugin's only settings UI (ADR 0018):
 // Room, Player, Roll Chips, Dice, Logs and Appearance, declared so Obsidian's
 // settings search finds them. Changes apply at once; the Room card
-// (roomCard.ts) follows the Room on its own. Called by main.ts.
-// CONTEXT.md: Room, Base Roll, Starter Set, Obsidian Theme.
-import { Notice, PluginSettingTab, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
+// (roomCard.ts) follows the Room on its own, and so does the Discord webhook
+// row. Called by main.ts.
+// CONTEXT.md: Room, Base Roll, Starter Set, Obsidian Theme, Discord Poster.
+import { Notice, PluginSettingTab, SecretComponent, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
 import type { SettleTime, TraySettings } from '@dice-plus/sdk';
 import { BASE_ROLL_PRESETS, DEFAULT_BASE_ROLL, cleanBaseRoll } from './notation';
 import { DEFAULT_ACCENT, isHexColor } from './obsidianTheme';
@@ -56,6 +57,8 @@ export interface PluginData {
     logPath: string;
     /** What a new Dice Bag starts with; a bag already holding dice keeps them */
     starterSet: StarterSet;
+    /** The name of the Obsidian secret holding the Discord webhook; the URL itself never sits in the vault */
+    discordSecret: string | null;
 }
 
 export const DEFAULT_DICE: DiceSettings = {
@@ -80,11 +83,14 @@ export const DEFAULT_DATA: PluginData = {
     logRolls: 'off',
     logPath: DEFAULT_LOG_PATH,
     starterSet: 'ask',
+    discordSecret: null,
 };
 
 const oneOf = <T extends string>(choices: Record<T, string>, value: unknown, fallback: T): T => (
     typeof value === 'string' && value in choices ? value as T : fallback
 );
+/** Obsidian's secret names: lowercase letters, digits and dashes */
+const SECRET_NAME = /^[a-z0-9-]+$/;
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 
 /**
@@ -133,6 +139,7 @@ export function parseData(stored: unknown): PluginData {
         logRolls: oneOf(LOG_ROLLS, raw.logRolls, DEFAULT_DATA.logRolls),
         logPath: typeof raw.logPath === 'string' && cleanLogPath(raw.logPath) ? raw.logPath.trim() : DEFAULT_LOG_PATH,
         starterSet: oneOf(STARTER_SETS, raw.starterSet, DEFAULT_DATA.starterSet),
+        discordSecret: typeof raw.discordSecret === 'string' && SECRET_NAME.test(raw.discordSecret) ? raw.discordSecret : null,
     };
 }
 
@@ -163,6 +170,12 @@ export interface SettingsHost extends Plugin {
     clearRecentRolls(): void;
     /** A new Dice Bag starts with this from now on */
     setStarterSet(starterSet: StarterSet): void;
+    /** Signed in to Patreon with Premium, as the Dice Bag last said */
+    isPremium(): boolean;
+    /** Post to the webhook in this secret from now on; null for none */
+    setDiscordSecret(secretName: string | null): void;
+    /** The webhook in use, '' for none */
+    discordWebhook(): string;
 }
 
 /** A player's name and color before they pick their own */
@@ -194,6 +207,15 @@ export class DicePlusSettingTab extends PluginSettingTab {
                     name: 'Room',
                     aliases: ['Room Code', 'Passcode', 'Host', 'Join', 'Players'],
                     render: setting => this.renderRoom(setting),
+                }],
+            },
+            {
+                type: 'group',
+                heading: 'Discord',
+                items: [{
+                    name: 'Discord webhook',
+                    aliases: ['Discord', 'Webhook'],
+                    render: setting => this.renderDiscord(setting),
                 }],
             },
             {
@@ -362,6 +384,39 @@ export class DicePlusSettingTab extends PluginSettingTab {
         }
         // Drawn with Obsidian's settings card variables (styles.css), so it sits among the theme's cards
         return mountRoomCard(el.createDiv({ cls: 'dice-plus-room-card' }), tray);
+    }
+
+    /**
+     * The Discord webhook row, redrawn as the Room changes. Alone or as the
+     * Host it picks an Obsidian secret (Premium); as a Guest it shows whether
+     * the Room posts, since only the Room's webhook is used there.
+     */
+    private renderDiscord(setting: Setting): () => void {
+        const tray = this.plugin.tray;
+        const draw = () => {
+            setting.controlEl.empty();
+            setting.descEl.empty();
+            const room = tray?.room();
+            if (room && !room.solo && !room.isHost) {
+                setting.setDesc(room.discord
+                    ? 'This Room posts rolls to Everyone to Discord while its Host is here. Your own webhook is not used in a Room.'
+                    : 'This Room has no Discord webhook. Your own webhook is not used in a Room.');
+                setting.controlEl.createSpan({ cls: 'dice-plus-muted', text: room.discord ? 'Set' : 'Not set' });
+                return;
+            }
+            const premium = this.plugin.isPremium();
+            setting.setDesc(premium
+                ? 'Rolls to Everyone post to this Discord channel: yours when alone, everyone\'s in a Room you host. Pick or add an Obsidian secret holding the webhook URL.'
+                : 'Premium: sign in to Patreon in the Dice Bag to post rolls to a Discord channel.');
+            const picker = new SecretComponent(this.app, setting.controlEl).setValue(this.plugin.data.discordSecret ?? '');
+            picker.setDisabled(!premium);
+            picker.onChange(name => {
+                this.plugin.setDiscordSecret(name || null);
+                if (name && !this.plugin.discordWebhook()) new Notice('That secret is not a Discord webhook URL (https://discord.com/api/webhooks/…).');
+            });
+        };
+        draw();
+        return tray?.onRoomChange(() => draw()) ?? (() => {});
     }
 
     /** A preset, or Custom with its own notation in the box beside it. */

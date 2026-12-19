@@ -29,6 +29,7 @@ import { parseRecent, RecentRolls } from './recentRolls';
 import { isLogNote, shouldLog } from './rollLog';
 import { startRollLog } from './rollLogNote';
 import { APP_ICON, APP_ICON_SVG } from './diceIcons';
+import { readDiscordWebhook, startDiscordPosting } from './discord';
 
 /** How long roll() waits for a result before giving up */
 const RESULT_WAIT_MS = 60_000;
@@ -49,6 +50,7 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     private lastResult: DiceRollResult | null = null;
     recent!: RecentRolls;
     private readonly rollLog = startRollLog(this.app);
+    private discord: { announce(): void; stop(): void } | null = null;
     /** Each note's last known `dice-plus: false`, to redraw its chips when that flips */
     private readonly notesOff = new Map<string, boolean>();
 
@@ -139,6 +141,9 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
             this.popup?.show(event);
             this.app.workspace.trigger('dice-plus:result', event.result, event.isOwn);
         }));
+        // Posts to Discord what this player is the Room's poster for
+        this.discord = startDiscordPosting(this.tray, () => this.discordWebhook());
+        this.register(() => this.discord?.stop());
         // The first run takes the tray's history in, once
         const stopSeeding = this.tray.onHistoryChange(history => this.recent.seed(history));
         this.register(stopSeeding);
@@ -479,6 +484,20 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     }
 
     /** The bag reads its Starter Set as it loads, so it is started again with the new one. */
+    isPremium() {
+        return this.bag?.bag.premium()?.isPremium === true;
+    }
+
+    discordWebhook() {
+        return readDiscordWebhook(this.app, this.data.discordSecret);
+    }
+
+    setDiscordSecret(secretName: string | null) {
+        this.data.discordSecret = secretName;
+        void this.saveSettings();
+        this.discord?.announce();
+    }
+
     setStarterSet(starterSet: StarterSet) {
         this.data.starterSet = starterSet;
         void this.saveSettings();
