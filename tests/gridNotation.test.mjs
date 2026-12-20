@@ -57,3 +57,12 @@ test('a filled-in roll focuses its advantage die, else its first die', () => {
     assert.equal(focusDie('5'), null);
     assert.equal(focusDie(''), null);
 });
+
+test('the buttons keep a repeat the Times stepper wrote', () => {
+    assert.equal(bumpDie('2#1d20 + 9', 'd20', 1), '2#2d20 + 9');
+    assert.equal(bumpDie('2#1d20 + 9', 'd4', 1), '2#1d20 + 1d4 + 9');
+    assert.equal(setModifier('3#1d20 + 9 # Hit', 5), '3#1d20 + 5 # Hit');
+    assert.equal(shiftAdvantage('2#1d20 + 9', 'd20', 1), '2#2d20kh1 + 9');
+    assert.equal(readGrid('2#1d20 + 9').counts.d20, 1);
+    assert.equal(readGrid('2#1d20 + 9').modifier, 9);
+});

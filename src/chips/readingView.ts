@@ -18,6 +18,7 @@ import { wholeNotation, withLabel } from '../notation';
 import type { ModChipTarget } from '../diceMod';
 import type { ChipActions } from './chipActions';
 import { showModMenu, type ModMenuChoices } from './modMenu';
+import { chipClickMode } from './clickMode';
 
 /** After Atlas VTT and Dice Roller (both run at 0), so their chips are already in the DOM */
 export const READING_SORT_ORDER = 100;
@@ -44,22 +45,27 @@ const SKIP = [
 
 /**
  * A chip button: click rolls (or, for a `dice-mod:` chip, `onRoll` rolls it into
- * the note), right-click opens the grid with its notation. `text` is what it
- * says: the notation as written, or the chip's own text.
+ * the note), Shift or Ctrl/Cmd+click adds it to the roll in the controls,
+ * right-click opens the grid with its notation. `text` is what it says: the
+ * notation as written, or the chip's own text. `label` is what the words
+ * around it say it is.
  */
-export function chipButton(notation: string, actions: ChipActions, text = notation, onRoll?: () => void, sourcePath?: string): HTMLButtonElement {
+export function chipButton(notation: string, actions: ChipActions, text = notation, onRoll?: () => void, sourcePath?: string, label?: string, labelIsType?: boolean): HTMLButtonElement {
     const button = createEl('button', { cls: 'dice-plus-chip', text, attr: { 'data-notation': notation, 'aria-label': `Roll ${notation}` } });
     if (onRoll) button.addClass('is-mod');
+    const origin = () => ({ el: button, sourcePath, ...(label ? { label, ...(labelIsType ? { labelIsType } : {}) } : {}) });
     button.addEventListener('click', event => {
         event.preventDefault();
         event.stopPropagation();
+        const mode = chipClickMode(event);
         if (onRoll) onRoll();
-        else actions.roll(notation, { el: button, sourcePath });
+        else if (mode === 'add' || mode === 'roll') actions.build(notation, mode, origin());
+        else actions.roll(notation, origin());
     });
     button.addEventListener('contextmenu', event => {
         event.preventDefault();
         event.stopPropagation();
-        actions.edit(notation, { el: button, sourcePath });
+        actions.edit(notation, origin());
     });
     return button;
 }
@@ -106,7 +112,7 @@ export function chipText(node: Text, actions: ChipActions, sourcePath?: string, 
         if (chip.start > at) parts.append(text.slice(at, chip.start));
         const written = text.slice(chip.start, chip.end);
         if (kept.has(chip)) {
-            parts.append(chipButton(chip.notation, actions, written, undefined, sourcePath));
+            parts.append(chipButton(chip.notation, actions, written, undefined, sourcePath, chip.label, chip.labelIsType));
         } else {
             markEscaped(parts.createSpan({ text: written }));
         }

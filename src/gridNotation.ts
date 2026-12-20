@@ -34,11 +34,16 @@ type Term = DieTerm | NumberTerm | OtherTerm;
 
 const DIE_TERM = /^(\d*)[dD](\d+)(?:[kK]([hHlL])(\d*))?$/;
 
-/** The roll and its trailing label ("# Fire"), apart; a repeat count ("3#1d20") stays in the roll. */
-function splitLabel(text: string): { roll: string; label: string } {
-    const at = text.search(/#(?!\s*\d)/);
-    if (at < 0 || /^\s*\d+\s*$/.test(text.slice(0, at))) return { roll: text, label: '' };
-    return { roll: text.slice(0, at), label: text.slice(at) };
+/** A leading repeat count ("3#" in "3#1d20+9"), which the buttons leave as it is */
+const REPEAT = /^\s*\d+\s*[#xX]\s*(?=\S)/;
+
+/** The repeat count, the roll and its trailing label ("# Fire"), apart. */
+function splitLabel(text: string): { repeat: string; roll: string; label: string } {
+    const repeat = REPEAT.exec(text)?.[0] ?? '';
+    const rest = text.slice(repeat.length);
+    const at = rest.search(/#(?!\s*\d)/);
+    if (at < 0) return { repeat: repeat.replace(/\s+/g, ''), roll: rest, label: '' };
+    return { repeat: repeat.replace(/\s+/g, ''), roll: rest.slice(0, at), label: rest.slice(at) };
 }
 
 /** Top-level terms: split on + and - outside brackets and braces. */
@@ -87,13 +92,14 @@ function writeTerm(term: Term): string {
     return `${term.count}d${term.sides}${keep}`;
 }
 
-function writeTerms(terms: Term[], label: string): string {
+function writeTerms(terms: Term[], label: string, repeat = ''): string {
     const roll = terms.map((term, index) => {
         const text = writeTerm(term);
         if (index === 0) return term.sign === -1 ? `-${text}` : text;
         return `${term.sign === -1 ? ' - ' : ' + '}${text}`;
     }).join('');
-    return label ? `${roll} ${label.trim()}` : roll;
+    const written = label ? `${roll} ${label.trim()}` : roll;
+    return repeat && roll ? `${repeat}${written}` : written;
 }
 
 const sidesOf = (die: GridDie) => die.slice(1);
@@ -163,18 +169,18 @@ export function focusDie(text: string): GridDie | null {
  * one die loses its advantage; one that drops to none goes.
  */
 export function bumpDie(text: string, die: GridDie, delta: 1 | -1): string {
-    const { roll, label } = splitLabel(text);
+    const { repeat, roll, label } = splitLabel(text);
     const terms = readTerms(roll);
     const term = lastOf(terms, die);
     if (!term) {
         if (delta === -1) return text;
         terms.splice(insertAt(terms), 0, { sign: 1, kind: 'die', count: 1, sides: sidesOf(die), keep: null });
-        return writeTerms(terms, label);
+        return writeTerms(terms, label, repeat);
     }
     term.count += delta;
     if (term.count <= 0) terms.splice(terms.indexOf(term), 1);
     else if (term.keep && term.count < 2) term.keep = null;
-    return writeTerms(terms, label);
+    return writeTerms(terms, label, repeat);
 }
 
 /**
@@ -183,7 +189,7 @@ export function bumpDie(text: string, die: GridDie, delta: 1 | -1): string {
  * first; at one die the keep goes. No such die adds one.
  */
 export function shiftAdvantage(text: string, die: GridDie, direction: 1 | -1): string {
-    const { roll, label } = splitLabel(text);
+    const { repeat, roll, label } = splitLabel(text);
     const terms = readTerms(roll);
     let term = lastOf(terms, die);
     if (!term) {
@@ -200,13 +206,13 @@ export function shiftAdvantage(text: string, die: GridDie, direction: 1 | -1): s
         term.count -= 1;
         if (term.count < 2) term.keep = null;
     }
-    return writeTerms(terms, label);
+    return writeTerms(terms, label, repeat);
 }
 
 /** The plain numbers replaced by one modifier at the end; 0 leaves none. */
 export function setModifier(text: string, value: number): string {
-    const { roll, label } = splitLabel(text);
+    const { repeat, roll, label } = splitLabel(text);
     const terms: Term[] = readTerms(roll).filter(term => term.kind !== 'number');
     if (value !== 0) terms.push({ sign: value > 0 ? 1 : -1, kind: 'number', value: Math.abs(value) });
-    return writeTerms(terms, label);
+    return writeTerms(terms, label, repeat);
 }

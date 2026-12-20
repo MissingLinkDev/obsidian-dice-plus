@@ -321,23 +321,28 @@ body.theme-dark {
     border-color: transparent;
 }
 
-/* − [+2] + for the flat modifier */
+/* Mod − [+2] +   Times − ×2 +, wrapping onto two rows in a narrow panel */
 .dice-plus-stepper {
-    height: 32px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+}
+.dice-plus-stepper-group {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
 }
 .dice-plus-stepper-label {
-    flex: 1;
-    padding-left: 4px;
+    padding: 0 4px 0 2px;
     font-size: 12px;
     font-weight: var(--font-medium);
     color: var(--text-muted);
 }
 .dice-plus-stepper .dice-plus-stepper-button {
-    width: 32px;
-    height: 32px;
+    width: 24px;
+    height: 28px;
     padding: 0;
     display: flex;
     align-items: center;
@@ -347,9 +352,17 @@ body.theme-dark {
     border-radius: var(--radius-m);
     box-shadow: none;
 }
+.dice-plus-stepper .dice-plus-stepper-button svg {
+    width: 14px;
+    height: 14px;
+}
+.dice-plus-stepper .dice-plus-stepper-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
 .dice-plus-stepper .dice-plus-stepper-value {
-    width: 54px;
-    height: 32px;
+    width: 40px;
+    height: 28px;
     padding: 0;
     text-align: center;
     font-size: 14px;
@@ -360,6 +373,45 @@ body.theme-dark {
 }
 .dice-plus-stepper .dice-plus-stepper-value:focus {
     border-color: var(--dice-plus-accent, var(--interactive-accent));
+}
+/* ×N: how many times each roll in the field goes */
+.dice-plus-stepper .dice-plus-times {
+    min-width: 28px;
+    text-align: center;
+    font-size: 14px;
+    font-weight: var(--font-bold);
+    color: var(--text-muted);
+}
+.dice-plus-stepper .dice-plus-times.is-active {
+    color: var(--dice-plus-accent, var(--interactive-accent));
+}
+/* How to click rolls: opened by the info button, and once by itself */
+.dice-plus-controls {
+    position: relative;
+}
+.dice-plus-help {
+    padding: var(--size-4-3);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    background: var(--background-primary);
+    font-size: var(--font-ui-small);
+}
+.dice-plus-help.is-hidden {
+    display: none;
+}
+.dice-plus-help dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+    margin: var(--size-4-2) 0;
+}
+.dice-plus-help dt {
+    font-weight: var(--font-semibold);
+    white-space: nowrap;
+}
+.dice-plus-help dd {
+    margin: 0;
+    color: var(--text-muted);
 }
 .dice-plus-controls .dice-plus-field {
     width: 100%;

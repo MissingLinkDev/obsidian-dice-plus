@@ -111,6 +111,8 @@ function renderNode(parent: HTMLElement, node: PresentedNode): void {
             parent.appendText(` ${node.operator} `);
             renderNode(parent, node.right);
             if (node.parentheses) parent.appendText(')');
+            // A Run Label ("2d8+5 #Slashing") reads like a labelled die: its parts, subtotal, label
+            if (node.run) parent.appendText(` ${node.run.total} ${node.run.label}`);
             return;
         case 'group':
             parent.appendText('(');

@@ -35,7 +35,23 @@ Dice+ is a dice roller for tabletop games: [dice-plus.missinglinkdev.com](https:
 - **Rooms**: host a Room or join one with its Room Code to see each other's dice, including players on Owlbear Rodeo and the Dice+ website.
 - **Discord**: with Premium, rolls to Everyone post to a Discord channel through its webhook. Paste the webhook URL under **Discord webhook** in settings. Rolling alone, your own rolls post; in a Room you host, everyone's do, while you're there. A Room has one webhook: when you join someone else's Room, theirs is used (or, in an Owlbear Rodeo table's Room, the GM's) and yours is not.
 - **Bare bonuses**: a lone `+5` rolls as your Base Roll plus 5 (`1d20+5` by default; change it in settings). Every bonus becomes a chip, even `+2 AC`, so none is missed; signs inside numbers (`2.0+1`, phone numbers) stay text.
-- **Stat blocks**: rolls from a creature's stat block are made in its name, so the table sees "Assassin · *you*" and the ability ("Shortsword · Attack"). This covers [Atlas VTT](https://github.com/ByteMirror/obsidian-atlas-vtt) and [Fantasy Statblocks](https://github.com/javalent/fantasy-statblocks) blocks, whose own dice then roll on Dice+ (Ctrl/Cmd-click still uses theirs, except in Atlas's token and link popups, which Ctrl/Cmd holds open; Atlas's hit points stay Atlas's), and every chip in a note with `statblock: true` in its properties, named by its `name` or else the note's. Right-click shows "As Assassin" in the controls; clear it to roll as yourself. To always roll as yourself, turn off **Roll as the creature** in the plugin settings under Roll Chips; stat block dice still roll on Dice+ and keep their ability labels.
+- **Stat blocks**: rolls from a creature's stat block are made in its name, so the table sees "Assassin · *you*" and the ability ("Shortsword · Attack"). This covers [Atlas VTT](https://github.com/ByteMirror/obsidian-atlas-vtt) and [Fantasy Statblocks](https://github.com/javalent/fantasy-statblocks) blocks, whose own dice then roll on Dice+ (Alt/Option-click still uses theirs; Atlas's hit points stay Atlas's), and every chip in a note with `statblock: true` in its properties, named by its `name` or else the note's. Right-click shows "As Assassin" in the controls; clear it to roll as yourself. To always roll as yourself, turn off **Roll as the creature** in the plugin settings under Roll Chips; stat block dice still roll on Dice+ and keep their ability labels.
+
+### Clicking chips
+
+| | |
+|---|---|
+| Click | Roll |
+| Right-click | Put it in the controls to change it first |
+| Shift-click | Add it to the last roll in the controls: `2d8+5 #Slashing + 1d10 #Poison` |
+| Ctrl-click (Cmd-click on a Mac) | Add it to the controls as another roll: `1d20+9, 2d8+5`. The same chip again rolls it 2, 3… times: `3#1d20+9` |
+| Alt-click (Option-click on a Mac) | On Atlas VTT and Dice Roller dice, use their own roll |
+
+Shift and Ctrl open the controls and build the roll in the notation field; press **Roll** to send it all at once. Shift and Ctrl together count as Shift. In Atlas VTT's token and link popups, which Ctrl/Cmd holds open, Ctrl/Cmd-click rolls straight away.
+
+A chip takes its label from the words around it: `(2d8 + 5) Slashing damage` rolls as `2d8+5 #Slashing`, `Intelligence +9` as `1d20+9 #Intelligence`, and `Saving Throws Dex +5` as `#Dex Save`. A label the chip already has wins. In a stat block each roll keeps one short label: damage and healing dice their type (`Piercing`, `Poison`), a skill or save its own name (`Stealth`, `Dex Save`), and an attack the ability's name (`Venomfang Bite`).
+
+The **Times** stepper beside the modifier rolls each roll that many times by writing a repeat in the field: `1d20+9` at ×2 becomes `2#1d20+9`, and `1d20+9, 2d8+5` becomes `2#1d20+9, 2#2d8+5`. Back to ×1 takes the repeats away. The **i** button beside Roll shows a short version of this.
 
 ### Keeping text from becoming a chip
 

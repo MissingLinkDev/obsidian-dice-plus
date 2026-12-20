@@ -8,7 +8,7 @@
 // the SDK's embeds; everything here is Obsidian's side. Obsidian loads it.
 // CONTEXT.md: Obsidian Plugin, Roll Chip, Roll As, Tray Embed, Bag Embed.
 import { MarkdownView, Notice, Plugin, TFile, addIcon, type Editor } from 'obsidian';
-import type { DiceRollResult, RollTarget } from '@dice-plus/sdk';
+import type { CombineMode, DiceRollResult, RollTarget } from '@dice-plus/sdk';
 import type { EditorView } from '@codemirror/view';
 import { startObsidianTray, type ObsidianTray } from './tray';
 import { startObsidianBag, type ObsidianBag } from './bag';
@@ -21,6 +21,7 @@ import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
 import { applyAccentVariables, clearAccentVariables, obsidianEmbedTheme } from './obsidianTheme';
 import type { ChipActions } from './chips/chipActions';
 import { statBlockRoll, watchStatBlocks, type ChipOrigin } from './chips/statBlocks';
+import { chipLabel } from './statBlockNames';
 import { withLabel } from './notation';
 import { replaceModChip, rolledCode, type ModChipTarget } from './diceMod';
 import { createApi, type DicePlusApi } from './api';
@@ -51,10 +52,14 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     recent!: RecentRolls;
     private readonly rollLog = startRollLog(this.app);
     private discord: { announce(): void; stop(): void } | null = null;
+    /** Chips from an earlier instance were on screen at load, to redraw once the tray is up */
+    private staleChips = false;
     /** Each note's last known `dice-plus: false`, to redraw its chips when that flips */
     private readonly notesOff = new Map<string, boolean>();
 
     async onload() {
+        // Chips on screen before this instance drew any are the last instance's (the plugin was turned off and on)
+        this.staleChips = this.windowDocuments().some(doc => doc.querySelector('.dice-plus-chip:not(.dice-plus-chip-text)'));
         const stored: unknown = await this.loadData();
         this.data = parseData(stored);
         // 1.2.4 kept the webhook in an Obsidian secret: move it into data.json once
@@ -72,6 +77,11 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
             resultActions: () => this.resultActions(),
             recent: () => this.recent,
             recentLimit: () => this.data.recentRolls,
+            helpSeen: () => this.data.clickHelpSeen,
+            markHelpSeen: () => {
+                this.data.clickHelpSeen = true;
+                void this.saveSettings();
+            },
         }));
         addIcon(APP_ICON, APP_ICON_SVG);
         this.addRibbonIcon(APP_ICON, 'Dice+', () => void this.openPanel());
@@ -122,6 +132,10 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         this.popup?.destroy();
         this.bag?.destroy();
         this.tray?.destroy();
+        // Chips still on screen hold this instance: they must find no tray, not a destroyed one
+        this.popup = null;
+        this.bag = null;
+        this.tray = null;
         for (const doc of this.windowDocuments()) clearAccentVariables(doc);
         this.app.workspace.trigger('dice-plus:api-unload');
     }
@@ -162,6 +176,9 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         for (const leaf of this.app.workspace.getLeavesOfType(PANEL_VIEW)) {
             if (leaf.view instanceof DicePlusPanelView) leaf.view.render();
         }
+        // Turned off and on again: notes already drawn keep the last instance's chips, which roll on
+        // its destroyed tray. Obsidian doesn't redraw them, so we do
+        if (this.staleChips) this.refreshChips();
         // The panel opens once on a fresh install; after that Obsidian remembers where it is
         if (!this.data.panelOpened) {
             this.data.panelOpened = true;
@@ -222,6 +239,10 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
                 const chip = this.chipRoll(notation, origin);
                 void this.openPanel(chip.notation, chip.rollAs);
             },
+            build: (notation, mode, origin) => {
+                const chip = this.chipRoll(notation, origin);
+                void this.openPanel(chip.notation, chip.rollAs, mode);
+            },
             rollIntoNote: (notation, target, sourcePath, text) => void this.rollIntoNote(notation, target, sourcePath, text),
             replaceInNote: (target, replacement, sourcePath) => void this.writeModChip(target, replacement, sourcePath).then(written => {
                 if (!written) new Notice('The chip moved, so nothing was written.');
@@ -248,11 +269,16 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         return this.data.rollAsNames ? rollAs : undefined;
     }
 
-    /** A chip's roll as its origin makes it: in a stat block's name (Roll As on), labelled with its ability unless it has a label. */
+    /**
+     * A chip's roll as its origin makes it: in a stat block's name (Roll As
+     * on), with one short label (chipLabel: a damage type, a skill, or the
+     * ability), unless it has a label of its own.
+     */
     private chipRoll(notation: string, origin?: ChipOrigin): { notation: string; rollAs?: string } {
         const { rollAs: name, label } = statBlockRoll(this.app, origin);
         const rollAs = this.rollAsOn(name);
-        const labelled = label && !/#\s*\D/.test(notation) ? withLabel(notation, label) : notation;
+        const chosen = chipLabel(label, origin?.label, origin?.labelIsType);
+        const labelled = chosen && !/#\s*\D/.test(notation) ? withLabel(notation, chosen) : notation;
         return { notation: labelled, ...(rollAs ? { rollAs } : {}) };
     }
 
@@ -379,13 +405,16 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         return done;
     }
 
-    async openPanel(notation?: string, rollAs?: string) {
+    /** Show the controls, with notation put in their field, or added to it (`mode`, a Shift or Ctrl/Cmd+click) */
+    async openPanel(notation?: string, rollAs?: string, mode?: CombineMode) {
         const existing = this.app.workspace.getLeavesOfType(PANEL_VIEW)[0];
         const leaf = existing ?? this.app.workspace.getRightLeaf(false);
         if (!leaf) return;
         if (!existing) await leaf.setViewState({ type: PANEL_VIEW, active: true });
         await this.app.workspace.revealLeaf(leaf);
-        if (notation && leaf.view instanceof DicePlusPanelView) leaf.view.setNotation(notation, rollAs);
+        if (!notation || !(leaf.view instanceof DicePlusPanelView)) return;
+        if (mode) leaf.view.addNotation(notation, mode, rollAs);
+        else leaf.view.setNotation(notation, rollAs);
     }
 
     /** What result cards can do: the roller's color from the Room, Reroll for this player's rolls, and Replay. */

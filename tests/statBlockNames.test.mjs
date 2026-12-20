@@ -35,3 +35,17 @@ test('a stat block\'s bare modifier rolls on the Base Roll, or a d20 with it off
     assert.equal(modifierRoll(' +10 ', 'off'), '1d20+10');
     for (const other of ['1d6+4', '+4 fire', '4', '', '+1234']) assert.equal(modifierRoll(other, '1d20'), null, other);
 });
+
+test('a stat block roll keeps one short label', async () => {
+    const { chipLabel } = await import('../src/statBlockNames.ts');
+    // Damage dice: the type, not the ability
+    assert.equal(chipLabel('Venomfang Bite', 'Piercing', true), 'Piercing');
+    // An attack bonus: the ability, not "Melee Attack Roll"
+    assert.equal(chipLabel('Venomfang Bite', 'Melee Attack Roll'), 'Venomfang Bite');
+    // A list row: the bonus's own name
+    assert.equal(chipLabel('Skills', 'Stealth'), 'Stealth');
+    assert.equal(chipLabel('Saving Throws', 'Dex Save'), 'Dex Save');
+    // Outside a stat block, or nothing scanned
+    assert.equal(chipLabel(undefined, 'Slashing', true), 'Slashing');
+    assert.equal(chipLabel('Multiattack', undefined), 'Multiattack');
+});

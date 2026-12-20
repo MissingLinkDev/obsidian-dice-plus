@@ -9,15 +9,21 @@
 // readingView and livePreview pass each chip's origin.
 // CONTEXT.md: Roll Chip, Roll As.
 import type { App } from 'obsidian';
+import { notation as sdkNotation } from '@dice-plus/sdk';
 import { wholeNotation } from '../notation';
 import { cleanName, modifierRoll, noteRollAs } from '../statBlockNames';
 import type { ChipActions } from './chipActions';
 import { chipText, textNodes } from './readingView';
+import { chipClickMode } from './clickMode';
 
-/** Where a chip was clicked: its element (null for a Live Preview widget's code) and its note. */
+/** Where a chip was clicked: its element (null for a Live Preview widget's code), its note, and the label the words around it give it. */
 export interface ChipOrigin {
     el: Element | null;
     sourcePath?: string;
+    /** From the text around the chip ("(2d8 + 5) Slashing damage", "Stealth +6") */
+    label?: string;
+    /** That label is a type read after dice (Piercing, Healing), not a name read before a bonus */
+    labelIsType?: boolean;
 }
 
 /** Who a roll is made as and what it is, when a stat block says */
@@ -75,12 +81,31 @@ export function statBlockRoll(app: App, origin: ChipOrigin | undefined): StatBlo
  * the modifier ("+4"), rolled on the Base Roll. Null for anything else, which
  * stays that plugin's.
  */
-export function takenDice(el: Element, baseRoll: string): { die: HTMLElement; notation: string } | null {
+export function takenDice(el: Element, baseRoll: string): { die: HTMLElement; notation: string; label?: string; labelIsType?: boolean } | null {
     const die = el.closest<HTMLElement>('.atlas-dice-link, .dice-roller[data-dice]');
     if (!die?.closest(STAT_BLOCK) || die.closest('[data-hit-points]')) return null;
     const formula = die.dataset.formula ?? die.dataset.dice ?? '';
-    const notation = wholeNotation(formula) ?? modifierRoll(formula, baseRoll);
-    return notation ? { die, notation } : null;
+    const dice = wholeNotation(formula);
+    const notation = dice ?? modifierRoll(formula, baseRoll);
+    if (!notation) return null;
+    const label = labelAround(die, dice ?? formula.trim());
+    return { die, notation, ...(label ? { label, labelIsType: !!dice } : {}) };
+}
+
+/**
+ * The label the words around another plugin's dice give them, read from the
+ * text of the trait or line they sit in, with the dice written as `rolled`
+ * (the link may show only an average).
+ */
+function labelAround(die: HTMLElement, rolled: string): string | undefined {
+    const holder = die.parentElement?.closest(ABILITY_HOLDER) ?? die.parentElement;
+    if (!holder) return undefined;
+    const range = die.doc.createRange();
+    range.setStart(holder, 0);
+    range.setEndBefore(die);
+    const before = range.toString();
+    const after = (holder.textContent ?? '').slice(before.length + (die.textContent ?? '').length);
+    return sdkNotation.label(before + rolled + after, { start: before.length, end: before.length + rolled.length, notation: rolled });
 }
 
 /** How long Atlas's block must sit still before its text is chipped: React and Atlas's own link pass finish first */
@@ -88,9 +113,10 @@ const SETTLE_MS = 150;
 
 /**
  * In one window: rolls another plugin's dice inside stat blocks on Dice+ (a
- * click rolls, a right-click opens the controls, Ctrl/Cmd-click leaves it to
- * that plugin, except in Atlas's popups, where Ctrl/Cmd is what holds them
- * open), and chips the text of Atlas's blocks once Atlas has drawn them.
+ * click rolls, a right-click opens the controls, Shift or Ctrl/Cmd+click
+ * builds a roll in the controls, Alt+click leaves it to that plugin; in
+ * Atlas's popups Ctrl/Cmd only holds them open, so it rolls as a plain click),
+ * and chips the text of Atlas's blocks once Atlas has drawn them.
  * Atlas draws its blocks after Obsidian's post-processors run, so they are
  * watched for instead. Returns what stops it.
  */
@@ -103,11 +129,20 @@ export function watchStatBlocks(doc: Document, actions: ChipActions, sourcePathO
         const el = event.target && 'closest' in event.target ? event.target as Element : null;
         const taken = el ? takenDice(el, actions.baseRoll()) : null;
         if (!taken) return;
-        if ((event.ctrlKey || event.metaKey) && !taken.die.closest(ATLAS_POPUP)) return;
+        const inPopup = !!taken.die.closest(ATLAS_POPUP);
+        let mode = chipClickMode(event);
+        if (mode === 'page') return;
+        // In Atlas's popups Ctrl/Cmd only holds them open
+        if (mode === 'roll' && inPopup) mode = 'plain';
         event.preventDefault();
         event.stopImmediatePropagation();
-        const origin = { el: taken.die, sourcePath: sourcePathOf(taken.die) };
+        const origin = {
+            el: taken.die,
+            sourcePath: sourcePathOf(taken.die),
+            ...(taken.label ? { label: taken.label, labelIsType: taken.labelIsType } : {}),
+        };
         if (event.type === 'contextmenu') actions.edit(taken.notation, origin);
+        else if (mode === 'add' || mode === 'roll') actions.build(taken.notation, mode, origin);
         else actions.roll(taken.notation, origin);
     };
 

@@ -4,10 +4,11 @@
 // list, recentRolls.ts): the newest as the full card, older ones as compact
 // cards that open into it, as Dice+'s roll history does. The full history and
 // stats stay in the Dice Bag. A Roll Chip's right-click puts its notation in
-// the controls (setNotation).
+// the controls (setNotation); a Shift or Ctrl/Cmd+click adds to what is there
+// (addNotation).
 // Registered by main.ts. CONTEXT.md: Obsidian Plugin, Roll Presentation.
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
-import type { HistoryEntry, RoomState } from '@dice-plus/sdk';
+import { notation as sdkNotation, type CombineMode, type HistoryEntry, type RoomState } from '@dice-plus/sdk';
 import type { ObsidianTray } from './tray';
 import { mountControls, type Controls } from './controls';
 import { APP_ICON } from './diceIcons';
@@ -26,6 +27,9 @@ export interface PanelHost {
     recent(): RecentRolls;
     /** How many of them to show; 0 hides the list */
     recentLimit(): number;
+    /** Whether the controls' help has opened by itself already, and marking that it has */
+    helpSeen(): boolean;
+    markHelpSeen(): void;
 }
 
 function roomLine(room: RoomState): string {
@@ -67,6 +71,12 @@ export class DicePlusPanelView extends ItemView {
         else this.pending = { notation, rollAs };
     }
 
+    /** Add a chip's roll to the controls' field: onto the last roll (`add`) or as another (`roll`); the first name given stays. */
+    addNotation(notation: string, mode: CombineMode, rollAs?: string) {
+        if (this.controls) this.controls.addNotation(notation, mode, rollAs);
+        else this.pending = { notation: sdkNotation.combine(this.pending?.notation ?? '', notation, mode), rollAs: this.pending?.rollAs ?? rollAs };
+    }
+
     private teardown() {
         this.stops.forEach(stop => stop());
         this.stops = [];
@@ -83,7 +93,13 @@ export class DicePlusPanelView extends ItemView {
             this.contentEl.createEl('p', { text: 'Dice+ is starting…', cls: 'dice-plus-muted' });
             return;
         }
-        this.controls = mountControls(this.contentEl, { tray, openBag: () => this.host.openBag(), rolled: (notation, rollAs) => this.host.rolled(notation, rollAs) });
+        this.controls = mountControls(this.contentEl, {
+            tray,
+            openBag: () => this.host.openBag(),
+            rolled: (notation, rollAs) => this.host.rolled(notation, rollAs),
+            helpSeen: () => this.host.helpSeen(),
+            markHelpSeen: () => this.host.markHelpSeen(),
+        });
         if (this.pending) {
             this.controls.setNotation(this.pending.notation, this.pending.rollAs);
             this.pending = null;

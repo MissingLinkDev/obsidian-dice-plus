@@ -6,16 +6,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findRollChips, readInlineCode } from '../src/rollChips.ts';
 
-test('finds notation and a bare bonus in one line, in reading order', () => {
+test('finds notation and a bare bonus in one line, in reading order, labelled by the words around them', () => {
     assert.deepEqual(findRollChips('Longsword 1d8+3 slashing, Stealth +5', '1d20'), [
-        { start: 10, end: 15, notation: '1d8+3' },
-        { start: 34, end: 36, notation: '1d20+5' },
+        { start: 10, end: 15, notation: '1d8+3', label: 'Slashing', labelIsType: true },
+        { start: 34, end: 36, notation: '1d20+5', label: 'Stealth' },
     ]);
 });
 
 test('with the Base Roll off, bare bonuses stay text', () => {
     assert.deepEqual(findRollChips('Longsword 1d8+3 slashing, Stealth +5', 'off'), [
-        { start: 10, end: 15, notation: '1d8+3' },
+        { start: 10, end: 15, notation: '1d8+3', label: 'Slashing', labelIsType: true },
     ]);
 });
 
@@ -81,4 +81,16 @@ test('empty brackets mean no text of its own; brackets with no roll stay code', 
 
 test('the text is only the button\'s: a label in the notation stays the roll\'s own', () => {
     assert.deepEqual(readInlineCode('dice: [Hit] 1d20+8 # Longsword'), { kind: 'roll', notation: '1d20+8 # Longsword', text: 'Hit' });
+});
+
+test('the Times stepper writes a repeat on every roll in the field', async () => {
+    const { timesOf, withTimes } = await import('../src/notation.ts');
+    assert.equal(withTimes('1d20+9', 1), '1d20+9');
+    assert.equal(withTimes('1d20+9', 3), '3#1d20+9');
+    assert.equal(withTimes('3#1d20+9', 1), '1d20+9');
+    assert.equal(withTimes('1d20+9, 2d8+5 #Slashing', 2), '2#1d20+9, 2#2d8+5 #Slashing');
+    assert.equal(withTimes('3#1d20, (1d6, 1d6)kh1', 2), '2#1d20, 2#(1d6, 1d6)kh1');
+    assert.equal(withTimes('1d20', 25), '20#1d20');
+    assert.equal(timesOf('4#1d20+9, 2d8'), 4);
+    assert.equal(timesOf('1d20+9'), 1);
 });

@@ -1,8 +1,10 @@
 // Roll Chips in note text for the Obsidian Plugin: which spans of one stretch
 // of plain text roll, and what. Pure, built on the notation and Base Roll
-// finders (notation.ts). The Reading view post-processor and the Live Preview
-// view plugin call it on text they have already decided to scan.
-// CONTEXT.md: Roll Chip, Base Roll.
+// finders (notation.ts), each labelled by the words around it (the SDK's
+// notation.label: "(2d8 + 5) Slashing damage", "Intelligence +9"). The
+// Reading view post-processor and the Live Preview view plugin call it on
+// text they have already decided to scan. CONTEXT.md: Roll Chip, Base Roll.
+import { notation as sdkNotation } from '@dice-plus/sdk';
 import { BASE_ROLL_OFF, findBareBonuses, findNotations, wholeNotation } from './notation';
 
 export interface RollChipSpan {
@@ -10,6 +12,10 @@ export interface RollChipSpan {
     start: number;
     end: number;
     notation: string;
+    /** What the words around it say it is: a damage type, or a bonus's name */
+    label?: string;
+    /** That label is a type read after dice, not a name read before a bonus */
+    labelIsType?: boolean;
 }
 
 /**
@@ -24,7 +30,15 @@ export function findRollChips(text: string, baseRoll: string): RollChipSpan[] {
         const inNotation = (bonus: RollChipSpan) => chips.some(chip => bonus.start < chip.end && chip.start < bonus.end);
         chips.push(...findBareBonuses(text, baseRoll).filter(bonus => !inNotation(bonus)));
     }
-    return chips.sort((a, b) => a.start - b.start);
+    return chips
+        .sort((a, b) => a.start - b.start)
+        .map(chip => {
+            const label = sdkNotation.label(text, chip);
+            if (!label) return chip;
+            // Dice notation is written in the text; a bonus is only its sign and digits
+            const isDice = /\d*[dD](?:\d|F)/.test(text.slice(chip.start, chip.end));
+            return { ...chip, label, ...(isDice ? { labelIsType: true } : {}) };
+        });
 }
 
 /**

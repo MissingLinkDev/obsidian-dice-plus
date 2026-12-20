@@ -1,7 +1,23 @@
 // Stat block names for the Obsidian Plugin: whom a stat block note's rolls
 // are made as (Roll As), and any name read off a stat block, cleaned as Dice+
-// keeps it. Pure; statBlocks.ts reads the notes and blocks, and the tests
-// share it. CONTEXT.md: Roll As.
+// keeps it, and which one label a stat block roll gets (chipLabel). Pure;
+// statBlocks.ts and main.ts read the notes and blocks, and the tests share
+// it. CONTEXT.md: Roll As, Roll Chip.
+
+/** Ability names Atlas gives a whole row of bonuses: the bonus's own name says more */
+const LIST_ROW = /^(?:skills|saving throws?|saves)$/i;
+
+/**
+ * A roll's one label, kept short. `ability` is the stat block's row the roll
+ * sits in; `scanned` what the words around it say, a type read after dice
+ * when `scannedIsType`. Dice take their type (Piercing, Poison), a bonus in a
+ * list row its own name (Stealth, Dex Save), anything else the ability it
+ * belongs to (Venomfang Bite). Outside a stat block, the words' label alone.
+ */
+export function chipLabel(ability: string | undefined, scanned: string | undefined, scannedIsType = false): string | undefined {
+    if (scanned && (scannedIsType || !ability || LIST_ROW.test(ability))) return scanned;
+    return ability ?? scanned;
+}
 
 /** Every minus a plugin may write: hyphen, its look-alikes, the minus sign */
 const MODIFIER = /^([+\-‐‑‒–−])\s*(\d{1,3})$/;

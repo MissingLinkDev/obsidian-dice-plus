@@ -49,6 +49,8 @@ export interface PluginData {
     rollAsNames: boolean;
     /** The panel has been opened once; after that Obsidian remembers its place */
     panelOpened: boolean;
+    /** The controls' help on clicking chips has opened by itself once */
+    clickHelpSeen: boolean;
     /** Recent rolls the panel shows, 0 (none) to RECENT_MAX */
     recentRolls: number;
     /** Whose rolls the Roll Log keeps */
@@ -79,6 +81,7 @@ export const DEFAULT_DATA: PluginData = {
     scanText: true,
     rollAsNames: true,
     panelOpened: false,
+    clickHelpSeen: false,
     recentRolls: DEFAULT_RECENT,
     logRolls: 'off',
     logPath: DEFAULT_LOG_PATH,
@@ -133,6 +136,7 @@ export function parseData(stored: unknown): PluginData {
         scanText: raw.scanText !== false,
         rollAsNames: raw.rollAsNames !== false,
         panelOpened: raw.panelOpened === true,
+        clickHelpSeen: raw.clickHelpSeen === true,
         recentRolls: cleanRecent(raw.recentRolls),
         logRolls: oneOf(LOG_ROLLS, raw.logRolls, DEFAULT_DATA.logRolls),
         logPath: typeof raw.logPath === 'string' && cleanLogPath(raw.logPath) ? raw.logPath.trim() : DEFAULT_LOG_PATH,

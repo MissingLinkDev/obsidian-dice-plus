@@ -19,6 +19,7 @@ import { lineIsOff, offRanges, type LineRange } from '../chipEscapes';
 import { chipButton, rolledChipButton } from './readingView';
 import type { ChipActions } from './chipActions';
 import type { ChipOrigin } from './statBlocks';
+import { chipClickMode } from './clickMode';
 
 /** Syntax nodes whose text is never scanned */
 const SKIP_NODE = /codeblock|frontmatter|link|url|math|comment|html|hashtag|footref|formatting|hmd-internal|tag/;
@@ -145,7 +146,14 @@ function build(view: EditorView, actions: ChipActions): DecorationSet {
                         found.push({
                             from: segmentStart + chip.start,
                             to: segmentStart + chip.end,
-                            decoration: Decoration.mark({ class: 'dice-plus-chip dice-plus-chip-text', attributes: { 'data-notation': chip.notation } }),
+                            decoration: Decoration.mark({
+                                class: 'dice-plus-chip dice-plus-chip-text',
+                                attributes: {
+                                    'data-notation': chip.notation,
+                                    ...(chip.label ? { 'data-label': chip.label } : {}),
+                                    ...(chip.labelIsType ? { 'data-label-type': '' } : {}),
+                                },
+                            }),
                         });
                     }
                 }
@@ -166,24 +174,37 @@ function build(view: EditorView, actions: ChipActions): DecorationSet {
 }
 
 /**
- * The notation a click in the editor should roll: our chip's, or, on the
- * Ctrl/Cmd-click Atlas VTT rolls with, the formula of an Atlas mark we didn't
- * chip when it is whole Dice+ notation. A plain click on Atlas's mark still edits.
+ * The notation a click in the editor should roll, and the label the words
+ * around it give it: our chip's, or, on the Ctrl/Cmd-click Atlas VTT rolls
+ * with, the formula of an Atlas mark we didn't chip when it is whole Dice+
+ * notation (which, like any Ctrl/Cmd+click, builds a roll in the controls). A
+ * plain click on Atlas's mark still edits.
  */
-function clickedNotation(event: MouseEvent, actions: ChipActions): string | null {
+function clickedNotation(event: MouseEvent, actions: ChipActions): { notation: string; label?: string; labelIsType?: boolean } | null {
     // Duck-typed: a popout window's elements aren't this window's Element
     const el = event.target && 'closest' in event.target ? event.target as Element : null;
     const chip = el?.closest<HTMLElement>('.dice-plus-chip-text');
-    if (chip) return chip.dataset.notation ?? chip.textContent ?? '';
+    if (chip) {
+        return {
+            notation: chip.dataset.notation ?? chip.textContent ?? '',
+            ...(chip.dataset.label ? { label: chip.dataset.label } : {}),
+            ...(chip.dataset.labelType !== undefined ? { labelIsType: true } : {}),
+        };
+    }
     if (event.type !== 'mousedown' || !Keymap.isModEvent(event) || !actions.scanText()) return null;
     const atlas = el?.closest<HTMLElement>('.atlas-editor-dice');
-    return atlas ? wholeNotation(atlas.dataset.formula ?? '') : null;
+    const notation = atlas ? wholeNotation(atlas.dataset.formula ?? '') : null;
+    return notation ? { notation } : null;
 }
 
-/** Where a click in the editor was: its element and the note, so a stat block note's chips roll in its name. */
-function clickOrigin(event: MouseEvent, view: EditorView): ChipOrigin {
+/** Where a click in the editor was: its element, the note (so a stat block note's chips roll in its name) and the chip's label. */
+function clickOrigin(event: MouseEvent, view: EditorView, clicked?: { label?: string; labelIsType?: boolean }): ChipOrigin {
     const el = event.target && 'closest' in event.target ? event.target as Element : null;
-    return { el, sourcePath: view.state.field(editorInfoField, false)?.file?.path };
+    return {
+        el,
+        sourcePath: view.state.field(editorInfoField, false)?.file?.path,
+        ...(clicked?.label ? { label: clicked.label, ...(clicked.labelIsType ? { labelIsType: true } : {}) } : {}),
+    };
 }
 
 /**
@@ -209,17 +230,22 @@ export function livePreviewChips(actions: ChipActions) {
     const clicks = EditorView.domEventHandlers({
         mousedown(event, view) {
             if (event.button !== 0) return false;
-            const notation = clickedNotation(event, actions);
-            if (!notation) return false;
+            const mode = chipClickMode(event);
+            // Alt+click leaves the text to edit
+            if (mode === 'page') return false;
+            const clicked = clickedNotation(event, actions);
+            if (!clicked) return false;
             event.preventDefault();
-            actions.roll(notation, clickOrigin(event, view));
+            const origin = clickOrigin(event, view, clicked);
+            if (mode === 'add' || mode === 'roll') actions.build(clicked.notation, mode, origin);
+            else actions.roll(clicked.notation, origin);
             return true;
         },
         contextmenu(event, view) {
-            const notation = clickedNotation(event, actions);
-            if (!notation) return false;
+            const clicked = clickedNotation(event, actions);
+            if (!clicked) return false;
             event.preventDefault();
-            actions.edit(notation, clickOrigin(event, view));
+            actions.edit(clicked.notation, clickOrigin(event, view, clicked));
             return true;
         },
     });

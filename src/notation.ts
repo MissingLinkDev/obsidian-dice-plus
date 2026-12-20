@@ -77,3 +77,49 @@ export function withLabel(roll: string, label: string | undefined): string {
     const labelled = `${roll} # ${clean}`;
     return notation.isValid(labelled) ? labelled : roll;
 }
+
+/** The most times one roll repeats */
+export const MAX_TIMES = 20;
+
+/** Top-level comma sections of a notation, brackets respected */
+function rollsIn(text: string): string[] {
+    const parts: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === '(' || char === '{' || char === '[') depth++;
+        else if ((char === ')' || char === '}' || char === ']') && depth > 0) depth--;
+        else if (char === ',' && depth === 0) {
+            parts.push(text.slice(start, i));
+            start = i + 1;
+        }
+    }
+    parts.push(text.slice(start));
+    return parts.map(part => part.trim()).filter(Boolean);
+}
+
+const REPEAT = /^(\d+)\s*[#xX]\s*(?=\S)/;
+
+/** How many times the field's rolls go, as the ×N stepper shows it: the first roll's repeat, else 1. */
+export function timesOf(text: string): number {
+    const first = rollsIn(text)[0];
+    const repeat = first ? REPEAT.exec(first) : null;
+    return repeat ? Number(repeat[1]) : 1;
+}
+
+/**
+ * The field's notation with every comma-separated roll repeated `times` times,
+ * written in the text as the ×N stepper does it ("1d20+9, 2d8+5" ×2 →
+ * "2#1d20+9, 2#2d8+5"); 1 takes the repeats away. Held to 1–MAX_TIMES.
+ * Wrapping a list in one repeat ("2#(…)") would add its rolls into one total
+ * instead.
+ */
+export function withTimes(text: string, times: number): string {
+    const count = Math.max(1, Math.min(MAX_TIMES, Math.round(times)));
+    return rollsIn(text).map(roll => {
+        const repeat = REPEAT.exec(roll);
+        const body = repeat ? roll.slice(repeat[0].length) : roll;
+        return count === 1 ? body : `${count}#${body}`;
+    }).join(', ');
+}

@@ -29,6 +29,8 @@ export function nodeText(node: PresentedNode): string {
         }
         case 'math': {
             const text = `${nodeText(node.left)} ${node.operator} ${nodeText(node.right)}`;
+            // A Run Label ("2d8+5 #Slashing") reads like a labelled die: its parts, subtotal, label
+            if (node.run) return `(${text}) ${node.run.total} ${node.run.label}`;
             return node.parentheses ? `(${text})` : text;
         }
         case 'group': {
