@@ -1,14 +1,17 @@
 // How the Obsidian Plugin draws a finished roll, laid out as the Dice+
-// results panel does: the full card ("NAME ROLLED", the dice line with kept
-// dice in the accent and criticals marked, the notation, "=" and the total,
-// Reroll above Replay) and the compact card older rolls show as (when, the
+// results panel does: the full card at the player's Result Detail ("NAME:
+// TARGET", the dice line with kept dice in the accent and criticals marked,
+// the notation, "=" and the total, Reroll and Replay side by side at the top
+// right; every line one line, scrolling while hovered when cut) and the
+// compact card older rolls show as (when, the
 // notation, the total; a click opens the full card), and the compact popup
 // card (who rolled, the notation, the total). The tree comes from the
 // SDK's presentation, so a card reads the same here as in Dice+. Plain DOM
 // in Obsidian's own styles. Called by the popup (resultCard.ts) and the
-// panel's recent rolls (panelView.ts). CONTEXT.md: Roll Presentation.
+// panel's recent rolls (panelView.ts). CONTEXT.md: Roll Presentation, Result Detail.
 import { setIcon, setTooltip } from 'obsidian';
 import { rollTotal, totalText } from './resultText';
+import { presentationAtDetail, totalLines, RESULT_ACTIONS_CLEARANCE, RESULT_CARD_SIZES, type ResultDetail } from './resultDetail';
 import { presentation, type Critical, type HistoryEntry, type PresentedNode, type RollPresentation, type RollTarget } from '@dice-plus/sdk';
 
 /** A roll as both the result event and the history list carry it */
@@ -35,6 +38,8 @@ export interface ResultActions {
     reroll(roll: ShownRoll): void;
     /** Throw this roll's dice again on this screen, if it can be */
     replay?(roll: ShownRoll): void;
+    /** How much of each roll the full card shows */
+    detail(): ResultDetail;
 }
 
 const TARGET_NAMES: Record<RollTarget, string> = { everyone: 'Everyone', self: 'Self', dm: 'GM & Self', gm_only: 'GM Only' };
@@ -149,76 +154,153 @@ function renderTally(parent: HTMLElement, tally: Record<string, number>): void {
     });
 }
 
+/** Scroll speed of a cut line while hovered, in pixels per second */
+const SCROLL_SPEED = 60;
+
+/**
+ * One line that never wraps: cut with an ellipsis, scrolled end to end and
+ * back while hovered when it is cut, still under Reduce Motion. Returns the
+ * span to fill.
+ */
+function oneLine(parent: HTMLElement, cls: string): HTMLElement {
+    const line = parent.createDiv({ cls: `dice-plus-line ${cls}` });
+    const inner = line.createSpan();
+    let animation: Animation | null = null;
+    line.addEventListener('mouseenter', () => {
+        if (animation || line.scrollWidth - line.clientWidth <= 1) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        inner.addClass('is-scrolling');
+        const distance = inner.offsetWidth - line.clientWidth + 8;
+        animation = inner.animate(
+            [{ transform: 'translateX(0)' }, { transform: `translateX(${-distance}px)` }],
+            { duration: Math.max(1200, (distance / SCROLL_SPEED) * 1000), delay: 300, endDelay: 600, iterations: Infinity, direction: 'alternate', easing: 'linear' },
+        );
+    });
+    line.addEventListener('mouseleave', () => {
+        animation?.cancel();
+        animation = null;
+        inner.removeClass('is-scrolling');
+    });
+    return inner;
+}
+
 /** "Label 1d20+5": the label bold, the notation fainter */
-function renderNotation(parent: HTMLElement, label: string | undefined, notation: string): void {
-    const line = parent.createDiv({ cls: 'dice-plus-result-notation' });
+function renderNotation(parent: HTMLElement, label: string | undefined, notation: string, cls = ''): void {
+    const line = oneLine(parent, `dice-plus-result-notation ${cls}`);
     if (label) line.createSpan({ cls: 'dice-plus-result-label', text: label });
-    line.createSpan({ cls: 'dice-plus-result-notation-text', text: notation });
-    setTooltip(line, label ? `${label} — ${notation}` : notation);
+    if (notation) line.createSpan({ cls: 'dice-plus-result-notation-text', text: notation });
+    setTooltip(line.parentElement!, label ? `${label} — ${notation}` : notation);
+}
+
+/** Totals: the labeled subtotals as a small two-column list */
+function renderTotalLines(parent: HTMLElement, node: PresentedNode): void {
+    const lines = totalLines(node);
+    if (lines.length === 0) return;
+    const list = parent.createEl('dl', { cls: 'dice-plus-result-lines' });
+    for (const line of lines) {
+        const cls = line.dropped ? 'dice-plus-dropped' : undefined;
+        list.createEl('dt', { cls, text: line.label });
+        const value = list.createEl('dd', { cls });
+        if (line.totalText !== undefined) value.setText(line.totalText);
+        else critical(value, line.total, line.critical);
+    }
 }
 
 /** The "|=|" between the dice and the total */
-function renderEquals(parent: HTMLElement): void {
-    const divider = parent.createDiv({ cls: 'dice-plus-result-equals' });
+function renderEquals(parent: HTMLElement, compact = false): void {
+    const divider = parent.createDiv({ cls: compact ? 'dice-plus-result-equals is-row' : 'dice-plus-result-equals' });
     divider.createDiv({ cls: 'dice-plus-result-bar' });
     divider.createDiv({ cls: 'dice-plus-result-equals-sign', text: '=' });
     divider.createDiv({ cls: 'dice-plus-result-bar' });
 }
 
-/** An icon button in the card's corner column */
+/** An icon button in the card's top-right row */
 function action(parent: HTMLElement, icon: string, label: string, run: () => void): void {
     const button = parent.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': label } });
     setIcon(button, icon);
-    setTooltip(button, label, { placement: 'left' });
+    setTooltip(button, label, { placement: 'top' });
     button.addEventListener('click', event => {
         event.stopPropagation();
         run();
     });
 }
 
-/** The full card, as the Dice+ results panel lays it out. */
+/** The full card, as the Dice+ results panel lays it out, at the player's Result Detail. */
 export function renderResultCard(parent: HTMLElement, roll: ShownRoll, actions: ResultActions): HTMLElement {
-    const shown = presentation.present(roll.result);
+    const detail = actions.detail();
+    const full = presentation.present(roll.result);
+    const shown = presentationAtDetail(full, detail);
+    const size = RESULT_CARD_SIZES[detail];
     const card = parent.createDiv({ cls: 'dice-plus-result' });
+    card.setCssProps({
+        '--dice-plus-pad-y': `${size.paddingY}px`,
+        '--dice-plus-pad-x': `${size.paddingX}px`,
+        '--dice-plus-gap': `${size.gap}px`,
+        '--dice-plus-roller-size': `${size.rollerSize}px`,
+        '--dice-plus-math-size': `${size.mathSize}px`,
+        '--dice-plus-notation-size': `${size.notationSize}px`,
+        '--dice-plus-equals-size': `${size.equalsSize}px`,
+        '--dice-plus-total-size': `${size.totalSize}px`,
+        '--dice-plus-total-clearance': `${Math.max(0, RESULT_ACTIONS_CLEARANCE - size.paddingY)}px`,
+    });
     edge(card, roll, actions);
-    const heading = actions.inRoom() ? `Rolled To: ${TARGET_NAMES[roll.rollTarget] ?? 'Everyone'}` : 'Rolled';
+    const own = actions.isOwn(roll.playerId);
+    const canReplay = !!roll.result.replay && !!actions.replay;
     const time = new Date(roll.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const head = (el: HTMLElement) => {
+    // "{Name}: {Target}", or the name alone when nobody else sees rolls
+    const head = (el: HTMLElement, spansCard: boolean) => {
         const row = el.createDiv({ cls: 'dice-plus-result-head' });
-        const title = row.createSpan({ cls: 'dice-plus-result-heading' });
-        rollerName(title, roll);
-        title.appendText(` ${heading}`);
+        if (spansCard && (own || canReplay)) row.addClass('is-spanning');
+        const title = oneLine(row, 'dice-plus-result-heading');
+        rollerName(title.createSpan({ cls: 'dice-plus-result-name' }), roll);
+        if (actions.inRoom()) title.createSpan({ cls: 'dice-plus-result-target', text: `: ${TARGET_NAMES[roll.rollTarget] ?? 'Everyone'}` });
         row.createSpan({ cls: 'dice-plus-result-time', text: time });
     };
 
     if (shown.body.kind === 'rows') {
         const rows = card.createDiv({ cls: 'dice-plus-result-rows' });
-        head(rows);
+        head(rows, true);
         shown.body.rows.forEach((row, index) => {
             if (index > 0) rows.createDiv({ cls: 'dice-plus-result-row-divider' });
+            if (detail === 'totals') {
+                // A row's name (its label, or its notation when it has neither label nor labeled parts), its labeled parts, its total
+                const content = rows.createDiv({ cls: 'dice-plus-result-content' });
+                const left = content.createDiv({ cls: 'dice-plus-result-left' });
+                if (row.label || totalLines(row.node).length === 0) renderNotation(left, row.label, row.label ? '' : row.notation, 'is-row-name');
+                renderTotalLines(left, row.node);
+                const value = content.createDiv({ cls: 'dice-plus-result-row-value' });
+                if (row.numberless && row.tally) renderTally(value, row.tally);
+                else critical(value, row.total, row.critical);
+                return;
+            }
             const content = rows.createDiv({ cls: 'dice-plus-result-content' });
             const left = content.createDiv({ cls: 'dice-plus-result-left' });
-            renderNode(left.createDiv({ cls: 'dice-plus-result-dice is-row' }), row.node);
+            renderNode(oneLine(left, 'dice-plus-result-dice is-row'), row.node);
             renderNotation(left, row.label, row.notation);
             if (row.numberless && row.tally) {
                 renderTally(content.createDiv({ cls: 'dice-plus-result-row-tally' }), row.tally);
             } else {
-                content.createDiv({ cls: 'dice-plus-result-row-equals', text: '=' });
+                renderEquals(content, true);
                 const total = content.createDiv({ cls: 'dice-plus-result-total is-row' });
                 critical(total, row.total, row.critical);
                 if (row.tally) renderTally(total.createDiv({ cls: 'dice-plus-result-total-tally', text: '+ ' }), row.tally);
                 setTooltip(total, totalText(row));
             }
         });
+        if (detail === 'totals') renderNotation(rows, shown.label, shown.notation);
     } else {
         const textOnly = shown.numberless && !!shown.tally;
         const content = card.createDiv({ cls: 'dice-plus-result-content' });
         const left = content.createDiv({ cls: 'dice-plus-result-left' });
-        head(left);
+        // Without a total column the roller line runs under the actions, so it stops short of them
+        head(left, textOnly);
         if (textOnly && shown.tally) renderTally(left.createDiv({ cls: 'dice-plus-result-tally-headline' }), shown.tally);
-        const dice = left.createDiv({ cls: 'dice-plus-result-dice' });
-        if (textOnly) dice.addClass('is-text-only');
-        renderBody(dice, shown);
+        if (detail === 'totals') {
+            if (full.body.kind === 'expression') renderTotalLines(left, full.body.node);
+        } else {
+            const dice = oneLine(left, textOnly ? 'dice-plus-result-dice is-text-only' : 'dice-plus-result-dice');
+            renderBody(dice, shown);
+        }
         renderNotation(left, shown.label, shown.notation);
         if (!textOnly) {
             renderEquals(content);
@@ -229,14 +311,11 @@ export function renderResultCard(parent: HTMLElement, roll: ShownRoll, actions: 
         }
     }
 
-    // Reroll (the roller's) above Replay (everyone's), down the card's right edge
-    const own = actions.isOwn(roll.playerId);
-    const canReplay = !!roll.result.replay && !!actions.replay;
+    // Reroll (the roller's) and Replay (everyone's), side by side above the total
     if (own || canReplay) {
-        card.addClass('has-actions');
-        const column = card.createDiv({ cls: 'dice-plus-result-actions' });
-        if (own) action(column, 'rotate-ccw', 'Reroll', () => actions.reroll(roll));
-        if (canReplay) action(column, 'refresh-cw', 'Replay', () => actions.replay?.(roll));
+        const row = card.createDiv({ cls: 'dice-plus-result-actions' });
+        if (own) action(row, 'rotate-ccw', 'Reroll', () => actions.reroll(roll));
+        if (canReplay) action(row, 'refresh-cw', 'Replay', () => actions.replay?.(roll));
     }
     return card;
 }

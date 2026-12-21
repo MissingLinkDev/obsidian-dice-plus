@@ -1,18 +1,19 @@
 // The Obsidian Plugin's settings: what it keeps in the vault's data.json (how
 // the dice roll and look, the accent, the player's name and color, Roll Chip
-// scanning and the Base Roll, how many recent rolls the panel shows and the
-// Roll Log), and the settings tab, the plugin's only settings UI (ADR 0018):
+// scanning and the Base Roll, how many recent rolls the panel shows, how much
+// of each roll its result cards show, and the Roll Log), and the settings tab, the plugin's only settings UI (ADR 0018):
 // Room, Player, Roll Chips, Dice, Logs and Appearance, declared so Obsidian's
 // settings search finds them. Changes apply at once; the Room card
 // (roomCard.ts) follows the Room on its own, and so does the Discord webhook
 // row. Called by main.ts.
-// CONTEXT.md: Room, Base Roll, Starter Set, Obsidian Theme, Discord Poster.
+// CONTEXT.md: Room, Base Roll, Starter Set, Obsidian Theme, Discord Poster, Result Detail.
 import { Notice, PluginSettingTab, type App, type ColorComponent, type Plugin, type Setting, type SettingDefinitionItem, type TextComponent } from 'obsidian';
 import { discord, type SettleTime, type TraySettings } from '@dice-plus/sdk';
 import { BASE_ROLL_PRESETS, DEFAULT_BASE_ROLL, cleanBaseRoll } from './notation';
 import { DEFAULT_ACCENT, isHexColor } from './obsidianTheme';
 import { DEFAULT_RECENT, RECENT_MAX } from './recentRolls';
 import { cleanLogPath, DEFAULT_LOG_PATH, LOG_ROLLS, type LogRolls } from './rollLog';
+import { RESULT_DETAILS, type ResultDetail } from './resultDetail';
 import type { ObsidianTray } from './tray';
 import { mountRoomCard } from './roomCard';
 
@@ -61,6 +62,8 @@ export interface PluginData {
     starterSet: StarterSet;
     /** The Discord webhook URL this player posts with, '' for none */
     discordWebhook: string;
+    /** How much of each roll the result cards show (Result Detail) */
+    resultDetail: ResultDetail;
 }
 
 export const DEFAULT_DICE: DiceSettings = {
@@ -87,6 +90,7 @@ export const DEFAULT_DATA: PluginData = {
     logPath: DEFAULT_LOG_PATH,
     starterSet: 'ask',
     discordWebhook: '',
+    resultDetail: 'full',
 };
 
 const oneOf = <T extends string>(choices: Record<T, string>, value: unknown, fallback: T): T => (
@@ -142,6 +146,7 @@ export function parseData(stored: unknown): PluginData {
         logPath: typeof raw.logPath === 'string' && cleanLogPath(raw.logPath) ? raw.logPath.trim() : DEFAULT_LOG_PATH,
         starterSet: oneOf(STARTER_SETS, raw.starterSet, DEFAULT_DATA.starterSet),
         discordWebhook: typeof raw.discordWebhook === 'string' ? discord.normalizeWebhook(raw.discordWebhook) ?? '' : '',
+        resultDetail: oneOf(RESULT_DETAILS, raw.resultDetail, DEFAULT_DATA.resultDetail),
     };
 }
 
@@ -168,6 +173,7 @@ export interface SettingsHost extends Plugin {
     refreshChips(): void;
     /** The panel shows this many recent rolls from now on */
     setRecentRolls(count: number): void;
+    setResultDetail(detail: ResultDetail): void;
     /** Empty the panel's recent rolls (not the Dice Bag's history) */
     clearRecentRolls(): void;
     /** A new Dice Bag starts with this from now on */
@@ -283,6 +289,12 @@ export class DicePlusSettingTab extends PluginSettingTab {
                 heading: 'Logs',
                 items: [
                     {
+                        name: 'Result detail',
+                        desc: 'How much of each roll the result cards show: every die (Full), one total per part (Condensed), or labeled subtotals and the total (Totals).',
+                        aliases: ['Results', 'Condensed', 'Totals'],
+                        control: { type: 'dropdown', key: 'resultDetail', options: RESULT_DETAILS },
+                    },
+                    {
                         name: 'Recent rolls',
                         desc: 'How many rolls the side panel lists. 0 hides them. The Dice Bag keeps its own history.',
                         aliases: ['History'],
@@ -334,6 +346,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
         if (key === 'scanText') return data.scanText;
         if (key === 'rollAsNames') return data.rollAsNames;
         if (key === 'recentRolls') return data.recentRolls;
+        if (key === 'resultDetail') return data.resultDetail;
         if (key === 'logRolls') return data.logRolls;
         if (key === 'logPath') return data.logPath;
         if (key === 'starterSet') return data.starterSet;
@@ -355,6 +368,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
         }
         if (key === 'recentRolls') this.plugin.setRecentRolls(cleanRecent(value));
+        if (key === 'resultDetail' && typeof value === 'string' && value in RESULT_DETAILS) this.plugin.setResultDetail(value as ResultDetail);
         if (key === 'logRolls' && typeof value === 'string' && value in LOG_ROLLS) {
             this.plugin.data.logRolls = value as LogRolls;
             await this.plugin.saveSettings();

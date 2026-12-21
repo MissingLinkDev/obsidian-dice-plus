@@ -490,16 +490,14 @@ body.theme-dark {
     border-radius: var(--radius-m);
     box-shadow: inset 6px 0 0 var(--dice-plus-roller, var(--background-modifier-border));
 }
+/* Sizes come from the card's Result Detail (resultDetail.ts), set on the card */
 .dice-plus-result {
-    padding: 14px 18px 14px 22px;
-}
-.dice-plus-result.has-actions {
-    padding-right: 40px;
+    padding: var(--dice-plus-pad-y) var(--dice-plus-pad-x) var(--dice-plus-pad-y) calc(var(--dice-plus-pad-x) + 6px);
 }
 .dice-plus-result-content {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: var(--dice-plus-gap);
     min-width: 0;
 }
 .dice-plus-result-left {
@@ -509,11 +507,25 @@ body.theme-dark {
     flex-direction: column;
     gap: 3px;
 }
+/* One line, cut with an ellipsis; its text scrolls while hovered */
+.dice-plus-line {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dice-plus-line > .is-scrolling {
+    display: inline-block;
+}
 .dice-plus-result-head {
     display: flex;
     align-items: baseline;
     gap: var(--size-4-2);
     min-width: 0;
+}
+/* A roller line across the whole card stops short of the actions */
+.dice-plus-result-head.is-spanning {
+    margin-right: 52px;
 }
 /* A Roll As name's player, after it: "Assassin · Theo" */
 .dice-plus-result-player {
@@ -522,48 +534,48 @@ body.theme-dark {
 }
 .dice-plus-result-heading {
     flex: 1 1 auto;
-    min-width: 0;
-    font-size: var(--font-ui-smaller);
+    font-size: var(--dice-plus-roller-size);
     font-weight: var(--font-semibold);
     text-transform: uppercase;
     letter-spacing: 0.5px;
+    line-height: 1.35;
+}
+.dice-plus-result-name {
+    color: var(--dice-plus-roller, inherit);
+    font-weight: var(--font-bold);
+}
+.dice-plus-result-target {
     opacity: 0.7;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .dice-plus-result-time {
     flex: 0 0 auto;
-    font-size: 0.65rem;
+    font-size: 10px;
     opacity: 0.55;
     white-space: nowrap;
 }
 .dice-plus-result-dice {
-    font-size: 1.1em;
+    font-size: var(--dice-plus-math-size);
     font-weight: var(--font-bold);
     line-height: 1.25;
-    overflow-wrap: anywhere;
 }
 .dice-plus-result-dice.is-text-only {
-    font-size: 1em;
+    font-size: calc(var(--dice-plus-notation-size) + 2px);
     font-weight: var(--font-semibold);
     opacity: 0.85;
 }
 .dice-plus-result-dice.is-row {
-    font-size: 1em;
+    font-size: calc(var(--dice-plus-math-size) * 0.9);
 }
 .dice-plus-result-tally-headline {
-    font-size: 1.3em;
+    font-size: calc(var(--dice-plus-math-size) * 1.3);
     font-weight: var(--font-bold);
     line-height: 1.1;
     overflow-wrap: anywhere;
 }
 .dice-plus-result-notation {
-    font-size: var(--font-ui-smaller);
+    font-size: var(--dice-plus-notation-size);
     font-weight: var(--font-medium);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.3;
 }
 .dice-plus-result-label {
     font-weight: var(--font-bold);
@@ -578,51 +590,85 @@ body.theme-dark {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 7px;
-    height: 68px;
+    gap: 6px;
+}
+.dice-plus-result-equals.is-row {
+    gap: 3px;
 }
 .dice-plus-result-bar {
     width: 3px;
-    height: 20px;
+    height: calc(var(--dice-plus-total-size) * 0.6);
     border-radius: 2px;
     background: color-mix(in srgb, var(--text-normal) 40%, transparent);
 }
-.dice-plus-result-equals-sign,
-.dice-plus-result-row-equals {
+.dice-plus-result-equals.is-row .dice-plus-result-bar {
+    height: calc(var(--dice-plus-total-size) * 0.25);
+}
+.dice-plus-result-equals-sign {
+    font-size: var(--dice-plus-equals-size);
     font-weight: var(--font-bold);
     opacity: 0.7;
     line-height: 1;
 }
-.dice-plus-result-equals-sign {
-    font-size: 1.7em;
+.dice-plus-result-equals.is-row .dice-plus-result-equals-sign {
+    font-size: calc(var(--dice-plus-equals-size) * 0.8);
 }
-.dice-plus-result-row-equals {
-    flex: 0 0 auto;
-    font-size: 1.3em;
-}
+/* Room above and below the total, so the action row never sits on it */
 .dice-plus-result-total {
     flex: 0 0 auto;
-    min-width: 34px;
+    min-width: 40px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    font-size: 2.1em;
+    padding-block: var(--dice-plus-total-clearance);
+    font-size: var(--dice-plus-total-size);
     font-weight: var(--font-bold);
     line-height: 1;
     text-align: center;
 }
 .dice-plus-result-total.is-row {
-    font-size: 1.5em;
+    padding-block: 0;
+    font-size: calc(var(--dice-plus-total-size) * 0.75);
 }
 .dice-plus-result-total-tally {
     max-width: 120px;
-    margin-top: 5px;
-    font-size: 0.4em;
+    margin-top: 6px;
+    font-size: 13px;
     opacity: 0.85;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+/* Totals: the labeled subtotals, label then value */
+.dice-plus-result-lines {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    gap: 1px 12px;
+    margin: 2px 0;
+    font-size: var(--dice-plus-math-size);
+    line-height: 1.3;
+}
+.dice-plus-result-lines dt {
+    margin: 0;
+    font-weight: var(--font-semibold);
+    opacity: 0.75;
+}
+.dice-plus-result-lines dd {
+    margin: 0;
+    font-weight: var(--font-bold);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.dice-plus-result-notation.is-row-name {
+    font-size: var(--dice-plus-math-size);
+}
+.dice-plus-result-row-value {
+    flex: 0 0 auto;
+    text-align: right;
+    font-size: calc(var(--dice-plus-total-size) * 0.6);
+    font-weight: var(--font-bold);
+    line-height: 1.1;
 }
 .dice-plus-result-rows {
     display: flex;
@@ -635,7 +681,7 @@ body.theme-dark {
 .dice-plus-result-row-tally {
     flex: 0 1 auto;
     max-width: 45%;
-    font-size: 1em;
+    font-size: var(--dice-plus-math-size);
     font-weight: var(--font-bold);
     text-align: right;
     overflow-wrap: anywhere;
@@ -644,12 +690,13 @@ body.theme-dark {
     opacity: 0.6;
     font-weight: var(--font-semibold);
 }
+/* Reroll and Replay, side by side at the top right, above the total */
 .dice-plus-result-actions {
     position: absolute;
     top: 6px;
-    right: 6px;
+    right: 8px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     gap: 2px;
 }
 .dice-plus-result .clickable-icon,

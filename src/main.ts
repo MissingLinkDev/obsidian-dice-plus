@@ -15,6 +15,7 @@ import { startObsidianBag, type ObsidianBag } from './bag';
 import { startResultPopup, type ResultPopup } from './resultCard';
 import { DicePlusPanelView, PANEL_VIEW } from './panelView';
 import type { ResultActions } from './resultView';
+import type { ResultDetail } from './resultDetail';
 import { DEFAULT_PROFILE, DicePlusSettingTab, parseData, traySettings, type DiceSettings, type PluginData, type SettingsHost, type StarterSet } from './settings';
 import { BEFORE_ATLAS_SORT_ORDER, processFence, processReadingView, READING_SORT_ORDER, takeOverAtlasLinks } from './chips/readingView';
 import { livePreviewChips, refreshChipsEffect } from './chips/livePreview';
@@ -421,6 +422,7 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
     private resultActions(): ResultActions {
         return {
             inRoom: () => !(this.tray?.room().solo ?? true),
+            detail: () => this.data.resultDetail,
             isOwn: playerId => !!this.tray && playerId === this.tray.playerId(),
             reroll: roll => {
                 const tray = this.tray;
@@ -507,6 +509,13 @@ export default class DicePlusPlugin extends Plugin implements SettingsHost {
         } catch (error) {
             console.warn('[Dice+] Could not save recent rolls:', error);
         }
+    }
+
+    /** A new Result Detail redraws the panel's result cards */
+    setResultDetail(detail: ResultDetail) {
+        this.data.resultDetail = detail;
+        void this.saveSettings();
+        this.recent.refresh();
     }
 
     setRecentRolls(count: number) {
