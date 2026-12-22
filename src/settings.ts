@@ -21,7 +21,7 @@ const SETTLE_TIMES: Record<SettleTime, string> = { 'very-fast': 'Very fast', fas
 const QUALITIES = { auto: 'Auto', high: 'High', balanced: 'Balanced', low: 'Low' } as const;
 type GraphicsQuality = keyof typeof QUALITIES;
 /** The tray's critical effect styles */
-const CRIT_STYLES = { classic: 'Classic', divine: 'Divine', arcane: 'Arcane', minimal: 'Minimal' } as const;
+const CRIT_STYLES = { classic: 'Classic', divine: 'Divine', arcane: 'Arcane', showstopper: 'Showstopper', minimal: 'Minimal' } as const;
 type CritStyle = keyof typeof CRIT_STYLES;
 /** The Starter Set a new Dice Bag gets: the bag asks which game (the default), or Polyhedral */
 const STARTER_SETS = { ask: 'Ask which game', polyhedral: 'Polyhedral' } as const;
