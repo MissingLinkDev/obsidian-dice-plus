@@ -20,9 +20,9 @@ import { mountRoomCard } from './roomCard';
 const SETTLE_TIMES: Record<SettleTime, string> = { 'very-fast': 'Very fast', fast: 'Fast', normal: 'Normal', slow: 'Slow', 'very-slow': 'Very slow' };
 const QUALITIES = { auto: 'Auto', high: 'High', balanced: 'Balanced', low: 'Low' } as const;
 type GraphicsQuality = keyof typeof QUALITIES;
-/** The tray's critical effect styles */
-const CRIT_STYLES = { classic: 'Classic', divine: 'Divine', arcane: 'Arcane', showstopper: 'Showstopper', minimal: 'Minimal' } as const;
-type CritStyle = keyof typeof CRIT_STYLES;
+/** Whose dice play the critical effects picked for them in the Dice Bag */
+const CRIT_EFFECTS = { all: 'All dice', mine: 'Only mine', off: 'Off' } as const;
+type CritEffects = keyof typeof CRIT_EFFECTS;
 /** The Starter Set a new Dice Bag gets: the bag asks which game (the default), or Polyhedral */
 const STARTER_SETS = { ask: 'Ask which game', polyhedral: 'Polyhedral' } as const;
 export type StarterSet = keyof typeof STARTER_SETS;
@@ -35,8 +35,7 @@ export interface DiceSettings {
     sound: boolean;
     graphicsQuality: GraphicsQuality;
     critHighlight: boolean;
-    critEffects: boolean;
-    critStyle: CritStyle;
+    critEffects: CritEffects;
 }
 
 export interface PluginData {
@@ -72,8 +71,7 @@ export const DEFAULT_DICE: DiceSettings = {
     sound: true,
     graphicsQuality: 'auto',
     critHighlight: true,
-    critEffects: true,
-    critStyle: 'classic',
+    critEffects: 'all',
 };
 
 export const DEFAULT_DATA: PluginData = {
@@ -98,6 +96,11 @@ const oneOf = <T extends string>(choices: Record<T, string>, value: unknown, fal
 );
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 
+/** Up to 1.3.2 critical effects were on or off, with one style for every die. */
+const parseCritEffects = (value: unknown): CritEffects => (
+    value === false ? 'off' : oneOf(CRIT_EFFECTS, value, DEFAULT_DICE.critEffects)
+);
+
 /**
  * The dice settings as stored, repaired. Before 1.0 they were Dice+'s own App
  * Settings (`appSettings`, with names like `rollSettleTime`); those still read.
@@ -112,8 +115,7 @@ function parseDice(stored: Record<string, unknown> | undefined, old: Record<stri
         sound: flag(from.sound ?? was.soundEnabled, DEFAULT_DICE.sound),
         graphicsQuality: oneOf(QUALITIES, from.graphicsQuality ?? was.graphicsQuality, DEFAULT_DICE.graphicsQuality),
         critHighlight: flag(from.critHighlight ?? was.critHighlightEnabled, DEFAULT_DICE.critHighlight),
-        critEffects: flag(from.critEffects ?? was.critEffectsEnabled, DEFAULT_DICE.critEffects),
-        critStyle: oneOf(CRIT_STYLES, from.critStyle ?? was.critEffectsTheme, DEFAULT_DICE.critStyle),
+        critEffects: parseCritEffects(from.critEffects ?? was.critEffectsEnabled),
     };
 }
 
@@ -157,7 +159,7 @@ export function traySettings(dice: DiceSettings): TraySettings {
         clearDelaySeconds: dice.clearDelaySeconds,
         sound: dice.sound,
         critHighlight: { enabled: dice.critHighlight },
-        critEffects: { enabled: dice.critEffects, theme: dice.critStyle },
+        critEffects: dice.critEffects,
         graphicsQuality: dice.graphicsQuality,
     };
 }
@@ -190,7 +192,7 @@ export interface SettingsHost extends Plugin {
 export const DEFAULT_PROFILE = { name: 'Player', color: DEFAULT_ACCENT };
 
 /** The dice settings a control may set, by their key in DiceSettings */
-const DICE_KEYS = ['settleTime', 'clearDelaySeconds', 'sound', 'graphicsQuality', 'critHighlight', 'critEffects', 'critStyle'] as const;
+const DICE_KEYS = ['settleTime', 'clearDelaySeconds', 'sound', 'graphicsQuality', 'critHighlight', 'critEffects'] as const;
 type DiceKey = typeof DICE_KEYS[number];
 const isDiceKey = (key: string): key is DiceKey => (DICE_KEYS as readonly string[]).includes(key);
 
@@ -206,7 +208,6 @@ export class DicePlusSettingTab extends PluginSettingTab {
     }
 
     getSettingDefinitions(): SettingDefinitionItem[] {
-        const dice = () => this.plugin.data.dice;
         return [
             {
                 type: 'group',
@@ -274,8 +275,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
                     },
                     { name: 'Graphics quality', control: { type: 'dropdown', key: 'graphicsQuality', options: QUALITIES } },
                     { name: 'Critical highlight', desc: 'Mark the highest and lowest results.', control: { type: 'toggle', key: 'critHighlight' } },
-                    { name: 'Critical effects', desc: 'Play an effect on a critical result.', control: { type: 'toggle', key: 'critEffects' } },
-                    { name: 'Effect style', control: { type: 'dropdown', key: 'critStyle', options: CRIT_STYLES }, visible: () => dice().critEffects },
+                    { name: 'Critical effects', desc: 'Whose dice play their effects on a critical result. Pick them for each die in the Dice Bag, on its Effects tab.', control: { type: 'dropdown', key: 'critEffects', options: CRIT_EFFECTS } },
                     {
                         name: 'Starter set',
                         desc: 'The dice a new Dice Bag starts with. Ask shows a picker of games the first time the bag opens. A bag that already has dice keeps them.',
@@ -382,11 +382,7 @@ export class DicePlusSettingTab extends PluginSettingTab {
             this.plugin.refreshChips();
         }
         if (key === 'starterSet' && typeof value === 'string' && value in STARTER_SETS) this.plugin.setStarterSet(value as StarterSet);
-        if (isDiceKey(key)) {
-            this.plugin.updateDice({ [key]: value });
-            // Effect style shows only while effects are on
-            if (key === 'critEffects') this.refreshDomState();
-        }
+        if (isDiceKey(key)) this.plugin.updateDice({ [key]: value });
     }
 
     /** The Room card (roomCard.ts) in place of the row, following the Room live on its own. */
